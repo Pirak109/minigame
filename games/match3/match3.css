@@ -11,13 +11,13 @@
   flex: 1;
 }
 
-/* モード切替タブ */
+/* モード切替タブ（4モード） */
 .m3-mode-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
   width: 100%;
-  padding: 5px;
+  padding: 4px;
   border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--border-soft);
@@ -25,11 +25,12 @@
 }
 
 .m3-mode-tab {
-  padding: 9px 10px;
-  border-radius: 13px;
-  font-size: 0.82rem;
+  padding: 8px 4px;
+  border-radius: 12px;
+  font-size: 0.74rem;
   font-weight: 800;
   color: var(--text-muted);
+  white-space: nowrap;
   transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -37,6 +38,101 @@
   background: linear-gradient(135deg, var(--accent-primary), #ff7ea5);
   color: var(--text-on-accent);
   box-shadow: 0 4px 12px rgba(255, 92, 138, 0.28);
+}
+
+/* ステージ目標バー */
+.m3-stage-bar {
+  width: 100%;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.m3-stage-bar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.m3-stage-badge {
+  font-weight: 900;
+  color: var(--accent-primary);
+  background: rgba(255, 92, 138, 0.12);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.m3-stage-meta {
+  color: var(--text-muted);
+  font-weight: 700;
+  flex: 1;
+  text-align: right;
+  font-size: 0.72rem;
+}
+
+.m3-stage-collect {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  font-weight: 800;
+}
+
+.m3-stage-collect.is-done {
+  background: rgba(32, 201, 151, 0.16);
+  color: #0d9488;
+}
+
+.m3-mini-piece {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+}
+
+.m3-mini-piece svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* リザルト内ごほうび進捗 */
+.m3-reward-box {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-soft);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.m3-reward-box.is-ready {
+  background: #fff5f8;
+  border-color: rgba(255, 92, 138, 0.35);
+}
+
+.m3-reward-box__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.m3-reward-box__next {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 700;
 }
 
 /* スコア・手数HUD */
@@ -87,7 +183,7 @@
 /* 8x8 盤面 */
 .m3-board-wrap {
   position: relative;
-  width: min(100%, 420px, calc(100dvh - 255px));
+  width: min(100%, 420px, calc(100dvh - 305px));
   aspect-ratio: 1 / 1;
   padding: 8px;
   border-radius: var(--radius-lg);

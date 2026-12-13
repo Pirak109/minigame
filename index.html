@@ -7,20 +7,21 @@
   <meta name="theme-color" content="#ff6b9d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Pocket Minigames</title>
+  <title>ひだまりバードガーデン</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
   <link rel="stylesheet" href="./styles/theme.css" />
   <link rel="stylesheet" href="./styles/main.css" />
+  <link rel="stylesheet" href="./styles/garden.css" />
   <link rel="stylesheet" href="./games/match3/match3.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <div id="app-shell" class="app-shell app-shell--with-nav">
     <header class="top-bar">
       <div class="top-bar__left">
-        <button id="btn-back" class="icon-btn" type="button" aria-label="ホームへ戻る" hidden>←</button>
-        <h1 id="top-title" class="top-bar__title">Pocket Minigames</h1>
+        <button id="btn-back" class="icon-btn" type="button" aria-label="戻る" hidden>←</button>
+        <h1 id="top-title" class="top-bar__title">ひだまりバードガーデン</h1>
       </div>
       <div class="top-bar__actions">
         <button id="btn-sound" class="icon-btn" type="button" aria-label="効果音切替">🔊</button>
@@ -29,6 +30,26 @@
 
     <main id="main-content" class="main-content"></main>
   </div>
+
+  <nav id="bottom-nav" class="bottom-nav" aria-label="メインメニュー">
+    <button type="button" class="nav-tab is-active" data-route="#/">
+      <span class="nav-tab__icon">🏡</span>
+      <span>お庭</span>
+      <span id="nav-garden-dot" class="nav-tab__dot" hidden></span>
+    </button>
+    <button type="button" class="nav-tab" data-route="#/games">
+      <span class="nav-tab__icon">🎮</span>
+      <span>ゲーム</span>
+    </button>
+    <button type="button" class="nav-tab" data-route="#/birds">
+      <span class="nav-tab__icon">📖</span>
+      <span>図鑑</span>
+    </button>
+    <button type="button" class="nav-tab" data-route="#/shop">
+      <span class="nav-tab__icon">🛍️</span>
+      <span>ショップ</span>
+    </button>
+  </nav>
 
   <script type="module" src="./js/app.js"></script>
 </body>

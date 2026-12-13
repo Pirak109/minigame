@@ -1,7 +1,7 @@
 {
-  "name": "Pocket Minigames",
-  "short_name": "Minigames",
-  "description": "広告なしで遊べるミニゲーム集",
+  "name": "ひだまりバードガーデン",
+  "short_name": "バードガーデン",
+  "description": "広告なしで遊べる鳥あつめ＆ミニゲーム集",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

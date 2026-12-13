@@ -73,6 +73,32 @@ class SoundManager {
       this.playTone(n, 0.16, 'triangle', 0.13, idx * 0.08);
     });
   }
+
+  playChirp(baseFreq = 1280) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq * 0.85, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.28, now + 0.065);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.98, now + 0.13);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.11, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  playReward() {
+    const notes = [587.33, 739.99, 880.0, 1174.66];
+    notes.forEach((n, idx) => {
+      this.playTone(n, 0.15, 'triangle', 0.14, idx * 0.075);
+    });
+  }
 }
 
 export const sound = new SoundManager();

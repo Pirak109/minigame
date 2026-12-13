@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pocket-minigames-v1';
+const CACHE_NAME = 'pocket-minigames-v2';
 
 const PRECACHE_ASSETS = [
   './',
@@ -8,10 +8,21 @@ const PRECACHE_ASSETS = [
   './icons/icon-maskable.svg',
   './styles/theme.css',
   './styles/main.css',
+  './styles/garden.css',
   './js/app.js',
   './js/games-registry.js',
   './js/storage.js',
   './js/sound.js',
+  './js/state.js',
+  './js/bird-visual.js',
+  './js/data/birds.js',
+  './js/data/items.js',
+  './js/data/rewards.js',
+  './js/views/garden-view.js',
+  './js/views/games-view.js',
+  './js/views/birds-view.js',
+  './js/views/shop-view.js',
+  './js/views/bird-detail-modal.js',
   './games/match3/theme.js',
   './games/match3/match3.css',
   './games/match3/engine.js',

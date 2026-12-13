@@ -1,0 +1,983 @@
+/* ============================================================
+   ひだまりバードガーデン（お庭・図鑑・ショップ・下部ナビ）
+   ============================================================ */
+
+/* 下部タブバー付きレイアウト余白 */
+.app-shell--with-nav .main-content {
+  padding-bottom: 84px;
+}
+
+.bottom-nav {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border-soft);
+  box-shadow: 0 -6px 20px rgba(45, 38, 56, 0.06);
+  z-index: 60;
+}
+
+.bottom-nav[hidden] {
+  display: none;
+}
+
+.nav-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border-radius: 14px;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.nav-tab:active {
+  transform: scale(0.94);
+}
+
+.nav-tab__icon {
+  font-size: 1.25rem;
+  line-height: 1.1;
+}
+
+.nav-tab.is-active {
+  color: var(--accent-primary);
+  background: rgba(255, 92, 138, 0.1);
+}
+
+.nav-tab__dot {
+  position: absolute;
+  top: 4px;
+  right: 22%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-danger);
+  border: 2px solid #fff;
+}
+
+/* 共通パーツ */
+.view-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.view-header-card {
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.view-header-card__title {
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.view-header-card__sub {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.progress-bar {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(45, 38, 56, 0.08);
+  overflow: hidden;
+}
+
+.progress-bar--sm {
+  height: 7px;
+}
+
+.progress-bar__fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #ff7aa8, #ff9f43);
+  transition: width 0.35s ease;
+}
+
+.hearts {
+  color: #ff5c8a;
+  letter-spacing: 0.04em;
+}
+
+/* 鳥ビジュアル共通 */
+.bird-visual {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bird-visual__svg,
+.bird-visual__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.bird-visual__svg--locked {
+  filter: brightness(0) opacity(0.22);
+}
+
+.bird-visual__acc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ============================================================
+   お庭ホーム
+   ============================================================ */
+.garden-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.garden-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.stat-chip {
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: 7px 10px;
+  box-shadow: var(--shadow-sm);
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+}
+
+.stat-chip--strong {
+  padding: 8px 14px;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.stat-chip__icon {
+  font-size: 0.92rem;
+}
+
+.stat-chip__val {
+  font-family: var(--font-num);
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+.stat-chip__unit {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* ごほうびバーカード */
+.reward-card {
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.reward-card--ready {
+  border-color: rgba(255, 92, 138, 0.45);
+  background: linear-gradient(135deg, #fff6f9, #fffdf4);
+  box-shadow: 0 8px 22px rgba(255, 92, 138, 0.16);
+}
+
+.reward-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.reward-card__eyebrow {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--accent-primary);
+}
+
+.reward-card__title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.reward-card__claim {
+  padding: 8px 13px;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+  animation: claimPulse 1.3s infinite ease-in-out;
+}
+
+.reward-card__list-btn {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  flex-shrink: 0;
+}
+
+.reward-card__foot {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.reward-card__sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent-secondary);
+}
+
+/* エリア切替 */
+.area-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.area-pill {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 800;
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  color: var(--text-muted);
+}
+
+.area-pill.is-active {
+  background: #20c997;
+  border-color: #20c997;
+  color: #fff;
+}
+
+.area-pill.is-locked {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 箱庭キャンバス */
+.garden-stage {
+  position: relative;
+  width: 100%;
+  height: clamp(235px, 34dvh, 300px);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: var(--shadow-md);
+}
+
+.garden-bg--home {
+  background: linear-gradient(180deg, #b8e8ff 0%, #e1f6ff 46%, #b6ec98 46%, #88d677 100%);
+}
+
+.garden-sky {
+  position: absolute;
+  inset: 0 0 54% 0;
+  pointer-events: none;
+}
+
+.garden-sun {
+  position: absolute;
+  top: 14px;
+  right: 22px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff7ad 0%, #ffd166 70%, rgba(255, 209, 102, 0) 100%);
+  box-shadow: 0 0 24px rgba(255, 209, 102, 0.75);
+}
+
+.garden-cloud {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 999px;
+}
+
+.garden-cloud--1 {
+  top: 22px;
+  left: 14%;
+  width: 66px;
+  height: 22px;
+  animation: cloudDrift 18s linear infinite alternate;
+}
+
+.garden-cloud--2 {
+  top: 42px;
+  left: 55%;
+  width: 52px;
+  height: 18px;
+  opacity: 0.75;
+  animation: cloudDrift 24s linear infinite alternate-reverse;
+}
+
+.garden-fence {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 39%;
+  height: 22px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.88) 0 18px,
+    transparent 18px 26px
+  );
+  border-bottom: 4px solid rgba(255, 255, 255, 0.92);
+  pointer-events: none;
+}
+
+.garden-ground {
+  position: absolute;
+  inset: 46% 0 0 0;
+  background: radial-gradient(ellipse at 50% 10%, rgba(255, 255, 255, 0.25), transparent 65%);
+  pointer-events: none;
+}
+
+/* 家具配置スロット */
+.garden-furniture-layer,
+.garden-birds-layer,
+.garden-fx-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.garden-furniture-layer,
+.garden-fx-layer {
+  pointer-events: none;
+}
+
+.garden-prop {
+  position: absolute;
+  font-size: 2.1rem;
+  filter: drop-shadow(0 4px 4px rgba(45, 38, 56, 0.2));
+  transform: translate(-50%, -50%);
+}
+
+.garden-prop--left { left: 16%; top: 53%; }
+.garden-prop--back-center { left: 50%; top: 44%; font-size: 2.35rem; }
+.garden-prop--right { left: 84%; top: 55%; }
+.garden-prop--front-left { left: 18%; top: 82%; font-size: 1.9rem; }
+.garden-prop--front-right { left: 84%; top: 82%; font-size: 1.9rem; }
+
+.garden-food-bowl {
+  position: absolute;
+  left: 50%;
+  top: 68%;
+  transform: translate(-50%, -50%);
+  font-size: 1.8rem;
+  z-index: 65;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.2));
+  pointer-events: none;
+}
+
+.garden-food-bowl.is-active {
+  animation: bowlPop 0.35s ease;
+}
+
+/* お庭の鳥アクター */
+.garden-bird {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  transition: left 1.15s ease-in-out, top 1.15s ease-in-out;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px;
+}
+
+.garden-bird__body {
+  position: relative;
+  transform: scaleX(var(--facing, 1));
+  animation: birdBreathe 2.3s var(--delay, 0s) ease-in-out infinite;
+  filter: drop-shadow(0 4px 5px rgba(45, 38, 56, 0.18));
+}
+
+.garden-bird.is-hopping .garden-bird__body {
+  animation: birdHop 0.36s ease-in-out 3;
+}
+
+.garden-bird.is-happy .garden-bird__body {
+  animation: birdHappy 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.garden-bird__shadow {
+  width: 36px;
+  height: 9px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: rgba(34, 72, 34, 0.22);
+  pointer-events: none;
+}
+
+.garden-bird__sparkle {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  font-size: 0.9rem;
+  animation: sparkleFloat 1.8s infinite ease-in-out;
+}
+
+.garden-fx {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: var(--accent-primary);
+  text-shadow: 0 2px 6px #fff;
+  animation: gardenFxUp 0.9s ease-out forwards;
+  z-index: 95;
+}
+
+.garden-stage__hint {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: rgba(30, 62, 32, 0.78);
+  background: rgba(255, 255, 255, 0.72);
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+
+.garden-selected-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.garden-selected-bar[hidden] {
+  display: none;
+}
+
+.garden-selected-bar__info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+
+.garden-selected-bar__btn {
+  padding: 6px 11px;
+  font-size: 0.76rem;
+}
+
+.garden-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.garden-action-btn {
+  padding: 10px 12px;
+  font-size: 0.85rem;
+}
+
+.garden-play-cta {
+  padding: 13px 16px;
+  font-size: 0.94rem;
+}
+
+/* ============================================================
+   図鑑 & 詳細モーダル
+   ============================================================ */
+.bird-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.bird-card {
+  position: relative;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 14px 10px 12px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.bird-card:active {
+  transform: scale(0.97);
+}
+
+.bird-card.is-locked {
+  opacity: 0.72;
+  cursor: default;
+  background: var(--surface);
+}
+
+.bird-card__pin {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  font-size: 0.85rem;
+}
+
+.bird-card__medal {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-size: 0.9rem;
+}
+
+.bird-card__name {
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.bird-card__hearts {
+  font-size: 0.8rem;
+}
+
+.bird-card__lock-hint {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.modal-card--scroll {
+  max-height: 86dvh;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.bird-detail__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bird-detail__sub {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.bird-detail__name {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+
+.bird-detail__preview {
+  display: flex;
+  justify-content: center;
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, #effaff, #e6f9e3);
+  cursor: pointer;
+}
+
+.bird-detail__bio {
+  margin: 0 0 12px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.bd-section {
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bd-section__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.bd-small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.bd-affection-perks {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bd-perk {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  padding: 6px 8px;
+  border-radius: 10px;
+}
+
+.bd-perk.is-open {
+  color: var(--text-main);
+  background: #fff5f8;
+}
+
+.bd-perk__lv {
+  font-weight: 900;
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.bd-name-row {
+  display: flex;
+  gap: 8px;
+}
+
+.bd-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-subtle);
+  font-size: 0.88rem;
+  font-family: inherit;
+}
+
+.bd-save-btn {
+  padding: 8px 14px;
+  font-size: 0.82rem;
+}
+
+.bd-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+
+.bd-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-subtle);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-align: left;
+}
+
+.bd-choice.is-active {
+  border-color: var(--accent-primary);
+  background: rgba(255, 92, 138, 0.12);
+  color: var(--accent-primary);
+}
+
+.bd-choice__sub {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* ============================================================
+   ショップ & ごほうびロード & 模様替え
+   ============================================================ */
+.shop-balance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.shop-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.shop-tab {
+  padding: 8px 6px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.shop-tab.is-active {
+  background: linear-gradient(135deg, var(--accent-primary), #ff7ea5);
+  color: #fff;
+}
+
+.shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shop-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.shop-item__icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+  flex-shrink: 0;
+}
+
+.shop-item__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.shop-item__name {
+  font-size: 0.92rem;
+  font-weight: 800;
+  margin-bottom: 2px;
+}
+
+.shop-item__desc {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.shop-buy-btn {
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.games-progress-mini {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--text-main);
+}
+
+.reward-road-list,
+.decorate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.reward-road-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  font-size: 0.8rem;
+}
+
+.reward-road-item.is-major {
+  background: #fff5f8;
+  border: 1px solid rgba(255, 92, 138, 0.3);
+}
+
+.reward-road-item.is-claimed {
+  opacity: 0.58;
+}
+
+.reward-road-item__icon {
+  font-size: 1.3rem;
+}
+
+.reward-road-item__body {
+  flex: 1;
+}
+
+.reward-road-item__label {
+  font-weight: 800;
+}
+
+.reward-road-item__pts {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.reward-road-item__status {
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.decorate-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-soft);
+}
+
+.decorate-item.is-placed {
+  background: #fff5f8;
+  border-color: rgba(255, 92, 138, 0.3);
+}
+
+.decorate-item__icon {
+  font-size: 1.4rem;
+}
+
+.decorate-item__name {
+  flex: 1;
+  text-align: left;
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.empty-note {
+  padding: 18px 10px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.reward-bird-showcase {
+  display: flex;
+  justify-content: center;
+  margin: 12px 0;
+  animation: birdHappy 0.6s ease;
+}
+
+.reward-icon-showcase {
+  font-size: 3.4rem;
+  margin: 12px 0;
+}
+
+/* ============================================================
+   アニメーション
+   ============================================================ */
+@keyframes birdBreathe {
+  0%, 100% {
+    transform: scaleX(var(--facing, 1)) scaleY(1);
+  }
+  50% {
+    transform: scaleX(calc(var(--facing, 1) * 1.03)) scaleY(0.96);
+  }
+}
+
+@keyframes birdHop {
+  0%, 100% {
+    transform: scaleX(var(--facing, 1)) translateY(0);
+  }
+  50% {
+    transform: scaleX(var(--facing, 1)) translateY(-10px);
+  }
+}
+
+@keyframes birdHappy {
+  0% { transform: scaleX(var(--facing, 1)) translateY(0) scale(1); }
+  35% { transform: scaleX(var(--facing, 1)) translateY(-18px) scale(1.1); }
+  70% { transform: scaleX(var(--facing, 1)) translateY(0) scale(0.95); }
+  100% { transform: scaleX(var(--facing, 1)) translateY(0) scale(1); }
+}
+
+@keyframes gardenFxUp {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(0.8); }
+  25% { opacity: 1; transform: translate(-50%, -14px) scale(1.08); }
+  100% { opacity: 0; transform: translate(-50%, -44px) scale(1); }
+}
+
+@keyframes cloudDrift {
+  from { transform: translateX(-14px); }
+  to { transform: translateX(24px); }
+}
+
+@keyframes bowlPop {
+  0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0; }
+  70% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+
+@keyframes claimPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
+@keyframes sparkleFloat {
+  0%, 100% { transform: translateY(0) scale(0.95); opacity: 0.7; }
+  50% { transform: translateY(-4px) scale(1.12); opacity: 1; }
+}

@@ -1,6 +1,7 @@
 export const BOARD_SIZE = 8;
-export const PIECE_COUNT = 6;
+export const DEFAULT_PIECE_COUNT = 6;
 export const DEFAULT_MOVES = 30;
+export const TIMED_SECONDS = 60;
 
 let nextPieceId = 1;
 
@@ -11,14 +12,51 @@ function createPiece(type) {
   };
 }
 
-function randomType() {
-  return Math.floor(Math.random() * PIECE_COUNT);
+function randomType(pieceCount = DEFAULT_PIECE_COUNT) {
+  return Math.floor(Math.random() * pieceCount);
+}
+
+/**
+ * ステージ番号に応じた難易度設定を生成（無限に遊べる段階的スケーリング）
+ */
+export function getStageConfig(stageNum) {
+  const s = Math.max(1, Math.floor(stageNum));
+  const pieceCount = s <= 3 ? 5 : 6;
+  const isTimedStage = s >= 5 && s % 5 === 0;
+  const hasCollectGoal = !isTimedStage && s >= 4 && s % 3 === 1;
+
+  // 序盤は気持ちよくクリアでき、進むほど少しずつ手応えが出るバランス
+  const targetScore = isTimedStage
+    ? 1800 + Math.min(4500, (s - 5) * 180)
+    : 1000 + (s - 1) * 260;
+
+  const movesLimit = Math.max(18, 26 - Math.floor((s - 1) / 4));
+  const timeLimit = isTimedStage ? 60 : null;
+
+  const collectType = hasCollectGoal ? (s - 1) % pieceCount : null;
+  const collectTarget = hasCollectGoal
+    ? Math.min(36, 14 + Math.floor(s / 2) * 2)
+    : 0;
+
+  const rewardPoints = Math.min(150, 100 + Math.floor((s - 1) / 5) * 10);
+
+  return {
+    stage: s,
+    pieceCount,
+    isTimedStage,
+    movesLimit: isTimedStage ? null : movesLimit,
+    timeLimit,
+    targetScore,
+    collectType,
+    collectTarget,
+    rewardPoints,
+  };
 }
 
 /**
  * 初期マッチがなく、かつ有効手が1つ以上ある8x8盤面を生成
  */
-export function createBoard() {
+export function createBoard(pieceCount = DEFAULT_PIECE_COUNT) {
   for (let attempt = 0; attempt < 50; attempt++) {
     const board = Array.from({ length: BOARD_SIZE }, () =>
       Array(BOARD_SIZE).fill(null)
@@ -29,7 +67,7 @@ export function createBoard() {
         let type;
         let guard = 0;
         do {
-          type = randomType();
+          type = randomType(pieceCount);
           guard++;
         } while (
           guard < 20 &&
@@ -49,11 +87,10 @@ export function createBoard() {
     }
   }
 
-  // 万一のフォールバック
   const board = Array.from({ length: BOARD_SIZE }, () =>
-    Array.from({ length: BOARD_SIZE }, () => createPiece(randomType()))
+    Array.from({ length: BOARD_SIZE }, () => createPiece(randomType(pieceCount)))
   );
-  return shuffleBoard(board);
+  return shuffleBoard(board, pieceCount);
 }
 
 export function isAdjacent(r1, c1, r2, c2) {
@@ -68,13 +105,11 @@ export function swapCells(board, r1, c1, r2, c2) {
 
 /**
  * 縦横に3つ以上連続するマッチをすべて検出する
- * 戻り値: { matchedKeys: Set<'r,c'>, groups: Array<{ cells: Array<{r,c}>, length: number }> }
  */
 export function findMatches(board) {
   const matchedKeys = new Set();
   const groups = [];
 
-  // 横方向
   for (let r = 0; r < BOARD_SIZE; r++) {
     let c = 0;
     while (c < BOARD_SIZE) {
@@ -100,7 +135,6 @@ export function findMatches(board) {
     }
   }
 
-  // 縦方向
   for (let c = 0; c < BOARD_SIZE; c++) {
     let r = 0;
     while (r < BOARD_SIZE) {
@@ -145,9 +179,8 @@ export function calculateScore(groups, combo) {
 
 /**
  * マッチしたセルを空にし、上から落下＋新規補充を行う
- * 戻り値: 落下したピースの移動量マップ Map<pieceId, dropRows>
  */
-export function clearAndRefill(board, matchedKeys) {
+export function clearAndRefill(board, matchedKeys, pieceCount = DEFAULT_PIECE_COUNT) {
   for (const key of matchedKeys) {
     const [r, c] = key.split(',').map(Number);
     board[r][c] = null;
@@ -158,7 +191,6 @@ export function clearAndRefill(board, matchedKeys) {
   for (let c = 0; c < BOARD_SIZE; c++) {
     let writeRow = BOARD_SIZE - 1;
 
-    // 既存ピースを下へ詰める
     for (let r = BOARD_SIZE - 1; r >= 0; r--) {
       if (board[r][c] !== null) {
         const piece = board[r][c];
@@ -172,10 +204,9 @@ export function clearAndRefill(board, matchedKeys) {
       }
     }
 
-    // 空いた上部に新規ピースを補充
     const missingCount = writeRow + 1;
     for (let r = writeRow; r >= 0; r--) {
-      const piece = createPiece(randomType());
+      const piece = createPiece(randomType(pieceCount));
       board[r][c] = piece;
       dropMap.set(piece.id, missingCount);
     }
@@ -191,7 +222,6 @@ export function findValidMoves(board) {
   const moves = [];
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
-      // 右と入れ替え
       if (c + 1 < BOARD_SIZE) {
         swapCells(board, r, c, r, c + 1);
         if (findMatches(board).matchedKeys.size > 0) {
@@ -202,7 +232,6 @@ export function findValidMoves(board) {
         }
         swapCells(board, r, c, r, c + 1);
       }
-      // 下と入れ替え
       if (r + 1 < BOARD_SIZE) {
         swapCells(board, r, c, r + 1, c);
         if (findMatches(board).matchedKeys.size > 0) {
@@ -219,9 +248,9 @@ export function findValidMoves(board) {
 }
 
 /**
- * 詰んだときに盤面をシャッフル（初期マッチなし＆有効手ありになるまで）
+ * 詰んだときに盤面をシャッフル
  */
-export function shuffleBoard(board) {
+export function shuffleBoard(board, pieceCount = DEFAULT_PIECE_COUNT) {
   const types = [];
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
@@ -230,7 +259,6 @@ export function shuffleBoard(board) {
   }
 
   for (let attempt = 0; attempt < 60; attempt++) {
-    // Fisher-Yates シャッフル
     for (let i = types.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [types[i], types[j]] = [types[j], types[i]];
@@ -251,5 +279,5 @@ export function shuffleBoard(board) {
     }
   }
 
-  return createBoard();
+  return createBoard(pieceCount);
 }

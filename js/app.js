@@ -1,11 +1,21 @@
 import { GAMES } from './games-registry.js';
 import { storage } from './storage.js';
 import { sound } from './sound.js';
+import { gameState } from './state.js';
+import { mountGardenView } from './views/garden-view.js';
+import { mountGamesView } from './views/games-view.js';
+import { mountBirdsView } from './views/birds-view.js';
+import { mountShopView } from './views/shop-view.js';
+import { openBirdDetailModal } from './views/bird-detail-modal.js';
 
+const shellEl = document.getElementById('app-shell');
 const mainEl = document.getElementById('main-content');
 const titleEl = document.getElementById('top-title');
 const backBtn = document.getElementById('btn-back');
 const soundBtn = document.getElementById('btn-sound');
+const bottomNav = document.getElementById('bottom-nav');
+const gardenDot = document.getElementById('nav-garden-dot');
+const navTabs = document.querySelectorAll('.nav-tab');
 
 let currentCleanup = null;
 let toastTimer = null;
@@ -31,6 +41,21 @@ function updateSoundButton() {
   soundBtn.classList.toggle('icon-btn--muted', !sound.enabled);
 }
 
+function updateRewardDot() {
+  if (!gardenDot) return;
+  gardenDot.hidden = gameState.getClaimableRewards().length === 0;
+}
+
+function setNavState(activeRoute, showNav) {
+  bottomNav.hidden = !showNav;
+  shellEl.classList.toggle('app-shell--with-nav', showNav);
+  navTabs.forEach((tab) => {
+    const isActive = tab.dataset.route === activeRoute;
+    tab.classList.toggle('is-active', isActive);
+    tab.setAttribute('aria-current', isActive ? 'page' : 'false');
+  });
+}
+
 function cleanupCurrentView() {
   if (typeof currentCleanup === 'function') {
     currentCleanup();
@@ -39,124 +64,92 @@ function cleanupCurrentView() {
   mainEl.innerHTML = '';
 }
 
-function renderHome() {
-  cleanupCurrentView();
-  titleEl.textContent = 'Pocket Minigames';
-  backBtn.hidden = true;
+function navigate(hash) {
+  if (window.location.hash === hash) {
+    handleRoute();
+  } else {
+    window.location.hash = hash;
+  }
+}
 
-  const wrapper = document.createElement('div');
-
-  const hero = document.createElement('section');
-  hero.className = 'home-hero';
-  hero.innerHTML = `
-    <div class="home-hero__badge">✨ 広告なし・無料ミニゲーム集</div>
-    <h2 class="home-hero__heading">すきま時間に、さくっとパズル。</h2>
-    <p class="home-hero__sub">ホーム画面に追加すれば、アプリみたいにいつでもすぐ遊べます。</p>
-  `;
-  wrapper.appendChild(hero);
-
-  const label = document.createElement('div');
-  label.className = 'section-label';
-  label.textContent = 'GAMES';
-  wrapper.appendChild(label);
-
-  const grid = document.createElement('div');
-  grid.className = 'game-grid';
-
-  GAMES.forEach((game) => {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = `game-card${game.status === 'soon' ? ' game-card--soon' : ''}`;
-    if (game.status === 'soon') {
-      card.disabled = true;
-    }
-
-    const bestMoves = game.id === 'match3' ? storage.getHighScore('match3', 'moves') : 0;
-    const bestPill =
-      bestMoves > 0
-        ? `<span class="pill pill--accent">🏆 Best ${bestMoves.toLocaleString()}</span>`
-        : '';
-
-    const tagsHtml = game.tags
-      .map((t) => `<span class="pill">${t}</span>`)
-      .join('');
-
-    card.innerHTML = `
-      <div class="game-card__thumb" style="background: ${game.thumbBg}">
-        <span>${game.icon}</span>
-      </div>
-      <div class="game-card__body">
-        <h3 class="game-card__title">${game.title}</h3>
-        <p class="game-card__desc">${game.description}</p>
-        <div class="game-card__meta">
-          ${bestPill}
-          ${tagsHtml}
-        </div>
-      </div>
-      ${game.status === 'ready' ? '<span class="game-card__arrow" aria-hidden="true">›</span>' : ''}
-    `;
-
-    if (game.status === 'ready') {
-      card.addEventListener('click', () => {
-        sound.playTap();
-        window.location.hash = `#/game/${game.id}`;
-      });
-    }
-
-    grid.appendChild(card);
-  });
-
-  wrapper.appendChild(grid);
-
-  const footer = document.createElement('footer');
-  footer.className = 'home-footer';
-  footer.textContent = 'ハイスコアはこの端末に保存されます';
-  wrapper.appendChild(footer);
-
-  mainEl.appendChild(wrapper);
+function createViewContext() {
+  return {
+    storage,
+    gameState,
+    sound,
+    showToast,
+    navigate,
+    openBirdDetail: (birdId, onChanged) =>
+      openBirdDetailModal(birdId, { gameState, sound, showToast }, onChanged),
+  };
 }
 
 async function renderGame(gameId) {
   const game = GAMES.find((g) => g.id === gameId && g.status === 'ready');
   if (!game) {
-    window.location.hash = '#/';
+    navigate('#/games');
     return;
   }
 
   cleanupCurrentView();
   titleEl.textContent = game.title;
   backBtn.hidden = false;
+  setNavState(null, false);
 
   try {
     const mod = await game.load();
     currentCleanup = mod.mount(mainEl, {
       storage,
+      gameState,
       sound,
       showToast,
-      goHome: () => {
-        window.location.hash = '#/';
-      },
+      goHome: () => navigate('#/games'),
+      goGarden: () => navigate('#/'),
     });
   } catch (err) {
     console.error('Failed to load game:', err);
     showToast('ゲームの読み込みに失敗しました');
-    window.location.hash = '#/';
+    navigate('#/games');
   }
 }
 
 function handleRoute() {
   const hash = window.location.hash || '#/';
-  const match = hash.match(/^#\/game\/([a-z0-9-]+)$/i);
-  if (match) {
-    renderGame(match[1]);
-  } else {
-    renderHome();
+  const gameMatch = hash.match(/^#\/game\/([a-z0-9-]+)$/i);
+
+  if (gameMatch) {
+    renderGame(gameMatch[1]);
+    return;
   }
+
+  cleanupCurrentView();
+  backBtn.hidden = true;
+  const ctx = createViewContext();
+
+  if (hash === '#/games') {
+    titleEl.textContent = 'ミニゲーム集';
+    setNavState('#/games', true);
+    currentCleanup = mountGamesView(mainEl, ctx);
+  } else if (hash === '#/birds') {
+    titleEl.textContent = 'バード図鑑';
+    setNavState('#/birds', true);
+    currentCleanup = mountBirdsView(mainEl, ctx);
+  } else if (hash === '#/shop') {
+    titleEl.textContent = 'お庭ショップ';
+    setNavState('#/shop', true);
+    currentCleanup = mountShopView(mainEl, ctx);
+  } else {
+    titleEl.textContent = 'ひだまりバードガーデン';
+    setNavState('#/', true);
+    currentCleanup = mountGardenView(mainEl, ctx);
+  }
+
+  updateRewardDot();
 }
 
 backBtn.addEventListener('click', () => {
   sound.playTap();
-  window.location.hash = '#/';
+  navigate('#/games');
 });
 
 soundBtn.addEventListener('click', () => {
@@ -165,9 +158,19 @@ soundBtn.addEventListener('click', () => {
   showToast(enabled ? '効果音：オン' : '効果音：オフ', 1200);
 });
 
+navTabs.forEach((tab) => {
+  tab.addEventListener('click', () => {
+    sound.playTap();
+    navigate(tab.dataset.route);
+  });
+});
+
+gameState.subscribe(() => {
+  updateRewardDot();
+});
+
 window.addEventListener('hashchange', handleRoute);
 
-// PWA Service Worker 登録
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -175,4 +178,5 @@ if ('serviceWorker' in navigator) {
 }
 
 updateSoundButton();
+updateRewardDot();
 handleRoute();
