@@ -1,0 +1,43 @@
+/* ============================================================
+   全体デザインテーマ（色・フォント・角丸）
+   将来好みのデザインに入れ替えるときは、主にこのファイルを編集します
+   ============================================================ */
+
+:root {
+  /* 背景・サーフェス */
+  --bg-gradient: linear-gradient(160deg, #fff5f8 0%, #f4f7ff 55%, #f0fdf8 100%);
+  --surface: rgba(255, 255, 255, 0.88);
+  --surface-strong: #ffffff;
+  --surface-subtle: #f7f3f7;
+
+  /* テキスト */
+  --text-main: #2d2638;
+  --text-muted: #766d85;
+  --text-on-accent: #ffffff;
+
+  /* アクセントカラー */
+  --accent-primary: #ff5c8a;
+  --accent-primary-hover: #ff3f77;
+  --accent-secondary: #5c7cfa;
+  --accent-warm: #ff9f43;
+  --accent-success: #20c997;
+  --accent-danger: #ff4757;
+
+  /* ボーダー・影 */
+  --border-soft: rgba(45, 38, 56, 0.08);
+  --shadow-sm: 0 4px 12px rgba(45, 38, 56, 0.06);
+  --shadow-md: 0 10px 26px rgba(45, 38, 56, 0.1);
+  --shadow-lg: 0 18px 42px rgba(45, 38, 56, 0.16);
+
+  /* 角丸 */
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+
+  /* フォント */
+  --font-sans: 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'BIZ UDPGothic',
+    system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-num: ui-rounded, 'SF Pro Rounded', 'Hiragino Maru Gothic ProN',
+    system-ui, sans-serif;
+}

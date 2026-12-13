@@ -1,0 +1,339 @@
+/* ============================================================
+   3マッチパズル (Candy Pop 3) 専用スタイル
+   ============================================================ */
+
+.m3-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  flex: 1;
+}
+
+/* モード切替タブ */
+.m3-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.m3-mode-tab {
+  padding: 9px 10px;
+  border-radius: 13px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.m3-mode-tab.is-active {
+  background: linear-gradient(135deg, var(--accent-primary), #ff7ea5);
+  color: var(--text-on-accent);
+  box-shadow: 0 4px 12px rgba(255, 92, 138, 0.28);
+}
+
+/* スコア・手数HUD */
+.m3-hud {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.m3-stat {
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: 9px 10px;
+  text-align: center;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m3-stat__label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.m3-stat__value {
+  font-family: var(--font-num);
+  font-size: 1.18rem;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.m3-stat__value.is-pop {
+  animation: scorePop 0.24s ease;
+}
+
+.m3-stat--center.is-low {
+  border-color: rgba(255, 71, 87, 0.45);
+  background: #fff1f2;
+  color: var(--accent-danger);
+  animation: lowPulse 0.9s infinite ease-in-out;
+}
+
+/* 8x8 盤面 */
+.m3-board-wrap {
+  position: relative;
+  width: min(100%, 420px, calc(100dvh - 255px));
+  aspect-ratio: 1 / 1;
+  padding: 8px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-md);
+}
+
+.m3-board {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  gap: 3px;
+  border-radius: 16px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.m3-cell {
+  position: relative;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.m3-cell--a {
+  background: #fdf6fa;
+}
+
+.m3-cell--b {
+  background: #f4eef8;
+}
+
+.m3-cell.is-selected {
+  background: rgba(255, 92, 138, 0.22);
+  box-shadow: inset 0 0 0 2.5px var(--accent-primary);
+}
+
+.m3-cell.is-selected .m3-piece {
+  transform: scale(1.08);
+}
+
+.m3-cell.is-hint .m3-piece {
+  animation: hintPulse 0.85s infinite ease-in-out;
+}
+
+.m3-piece {
+  width: 86%;
+  height: 86%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 3px 3px rgba(45, 38, 56, 0.18));
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.m3-piece svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.m3-piece.is-matching {
+  animation: piecePop 0.22s ease forwards;
+}
+
+.m3-piece.is-dropping {
+  animation: pieceDrop 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* エフェクト層 */
+.m3-fx-layer {
+  position: absolute;
+  inset: 8px;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.m3-float {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-num);
+  font-weight: 900;
+  white-space: nowrap;
+  text-shadow: 0 2px 6px rgba(255, 255, 255, 0.95), 0 0 2px #fff;
+  animation: floatUp 0.82s ease-out forwards;
+}
+
+.m3-float--score {
+  font-size: 1.05rem;
+  color: var(--accent-primary);
+}
+
+.m3-float--combo {
+  font-size: 1.25rem;
+  color: #f59e0b;
+}
+
+.m3-banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(45, 38, 56, 0.88);
+  color: #fff;
+  padding: 10px 22px;
+  border-radius: var(--radius-pill);
+  font-size: 1rem;
+  font-weight: 800;
+  box-shadow: var(--shadow-md);
+  animation: bannerPop 0.9s ease forwards;
+}
+
+/* 下部操作ボタン */
+.m3-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.m3-ctrl-btn {
+  padding: 11px 14px;
+  font-size: 0.88rem;
+}
+
+/* リザルトモーダル内 */
+.m3-result-score {
+  font-family: var(--font-num);
+  font-size: 2.4rem;
+  font-weight: 900;
+  color: var(--accent-primary);
+  margin: 4px 0 14px;
+  line-height: 1.1;
+}
+
+.m3-result-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.m3-result-item {
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.m3-result-item__label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.m3-result-item__val {
+  font-family: var(--font-num);
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+/* アニメーション定義 */
+@keyframes piecePop {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: scale(1.24);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.1);
+    opacity: 0;
+  }
+}
+
+@keyframes pieceDrop {
+  0% {
+    transform: translateY(calc(var(--drop-rows, 1) * -108%));
+  }
+  80% {
+    transform: translateY(4%);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes hintPulse {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 3px 3px rgba(45, 38, 56, 0.18));
+  }
+  50% {
+    transform: scale(1.14);
+    filter: drop-shadow(0 0 10px rgba(255, 92, 138, 0.75));
+  }
+}
+
+@keyframes floatUp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -20%) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -55%) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -150%) scale(1);
+  }
+}
+
+@keyframes bannerPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.85);
+  }
+  20%, 80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+}
+
+@keyframes scorePop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.18); color: var(--accent-primary); }
+  100% { transform: scale(1); }
+}
+
+@keyframes lowPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}

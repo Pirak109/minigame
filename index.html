@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#ff6b9d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>Pocket Minigames</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./styles/theme.css" />
+  <link rel="stylesheet" href="./styles/main.css" />
+  <link rel="stylesheet" href="./games/match3/match3.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="top-bar__left">
+        <button id="btn-back" class="icon-btn" type="button" aria-label="ホームへ戻る" hidden>←</button>
+        <h1 id="top-title" class="top-bar__title">Pocket Minigames</h1>
+      </div>
+      <div class="top-bar__actions">
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="効果音切替">🔊</button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content"></main>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

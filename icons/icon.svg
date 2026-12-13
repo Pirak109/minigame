@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff7aa8"/>
+      <stop offset="100%" stop-color="#ff9e6d"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="28" y="28" width="456" height="210" rx="88" fill="url(#shine)"/>
+  <!-- 2x2 puzzle tiles -->
+  <rect x="108" y="108" width="132" height="132" rx="34" fill="#ff4d6d" stroke="#ffffff" stroke-width="10"/>
+  <rect x="272" y="108" width="132" height="132" rx="34" fill="#ffd166" stroke="#ffffff" stroke-width="10"/>
+  <rect x="108" y="272" width="132" height="132" rx="34" fill="#4cc9f0" stroke="#ffffff" stroke-width="10"/>
+  <rect x="272" y="272" width="132" height="132" rx="34" fill="#06d6a0" stroke="#ffffff" stroke-width="10"/>
+  <!-- cute inner highlights -->
+  <circle cx="174" cy="174" r="24" fill="#ffffff" opacity="0.9"/>
+  <polygon points="338,144 368,200 308,200" fill="#ffffff" opacity="0.9"/>
+  <rect x="150" y="314" width="48" height="48" rx="12" transform="rotate(45 174 338)" fill="#ffffff" opacity="0.9"/>
+  <path d="M338 308 l9 22 24 2 -18 16 6 24 -21 -12 -21 12 6 -24 -18 -16 24 -2z" fill="#ffffff" opacity="0.9"/>
+</svg>
