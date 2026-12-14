@@ -1,7 +1,7 @@
 import { AREAS, BIRDS, getBirdById } from '../data/birds.js';
 import { FURNITURE_ITEMS } from '../data/items.js';
 import { REWARD_TRACK } from '../data/rewards.js';
-import { renderBirdVisual } from '../bird-visual.js';
+import { renderBirdVisual, setBirdVisualPose } from '../bird-visual.js';
 import { escapeHtml } from '../state.js';
 
 const MAX_GARDEN_BIRDS = 7;
@@ -10,9 +10,42 @@ export function mountGardenView(container, ctx) {
   const { gameState, sound, showToast, navigate, openBirdDetail } = ctx;
 
   let activeAreaId = AREAS[0].id;
-  let wanderTimer = null;
+  let behaviorTimer = null;
   let selectedBirdId = null;
   let visitingIds = [];
+  let isUnmounted = false;
+
+  // 各鳥のアクター状態: id -> { el, x, y, facing, busyUntil, animTimers: [] }
+  const birdActors = new Map();
+  const globalTimers = new Set();
+
+  function addTimeout(fn, ms) {
+    const t = setTimeout(() => {
+      globalTimers.delete(t);
+      if (!isUnmounted) fn();
+    }, ms);
+    globalTimers.add(t);
+    return t;
+  }
+
+  function clearActorAnims(actor) {
+    if (!actor) return;
+    actor.animTimers.forEach((id) => {
+      clearTimeout(id);
+      clearInterval(id);
+    });
+    actor.animTimers = [];
+  }
+
+  function clearAllTimers() {
+    if (behaviorTimer) {
+      clearInterval(behaviorTimer);
+      behaviorTimer = null;
+    }
+    globalTimers.forEach((t) => clearTimeout(t));
+    globalTimers.clear();
+    birdActors.forEach((actor) => clearActorAnims(actor));
+  }
 
   const root = document.createElement('div');
   root.className = 'garden-root';
@@ -23,7 +56,6 @@ export function mountGardenView(container, ctx) {
     const pinned = unlocked.filter((id) => gameState.getBirdState(id)?.pinned);
     const others = unlocked.filter((id) => !gameState.getBirdState(id)?.pinned);
 
-    // 非ピン留めはランダム訪問（ねこあつめ方式）
     for (let i = others.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [others[i], others[j]] = [others[j], others[i]];
@@ -32,14 +64,233 @@ export function mountGardenView(container, ctx) {
     return [...pinned, ...others].slice(0, MAX_GARDEN_BIRDS);
   }
 
-  // お庭内の鳥の座標管理
-  const birdActors = new Map(); // id -> { el, x, y, facing }
-
-  function renderAll() {
-    if (wanderTimer) {
-      clearInterval(wanderTimer);
-      wanderTimer = null;
+  function setActorPose(actor, poseKey, facing = null) {
+    if (!actor || !actor.el) return;
+    setBirdVisualPose(actor.el, poseKey);
+    if (facing !== null) {
+      actor.facing = facing;
+      const body = actor.el.querySelector('.garden-bird__body');
+      if (body) body.style.setProperty('--facing', String(facing));
     }
+  }
+
+  /**
+   * 2つのポーズを一定間隔で交互に切り替える（パタパタ羽ばたき・水浴び・ついばみ用）
+   */
+  function playAlternatingPose(actor, poseA, poseB, intervalMs, durationMs, onEnd) {
+    clearActorAnims(actor);
+    let toggle = false;
+    setActorPose(actor, poseB);
+    const iv = setInterval(() => {
+      if (isUnmounted) {
+        clearInterval(iv);
+        return;
+      }
+      toggle = !toggle;
+      setActorPose(actor, toggle ? poseA : poseB);
+    }, intervalMs);
+    actor.animTimers.push(iv);
+
+    const endT = setTimeout(() => {
+      clearInterval(iv);
+      if (!isUnmounted && onEnd) onEnd();
+    }, durationMs);
+    actor.animTimers.push(endT);
+  }
+
+  function spawnGardenFx(text, xPercent, yPercent) {
+    const fxLayer = root.querySelector('#garden-fx-layer');
+    if (!fxLayer) return;
+    const el = document.createElement('div');
+    el.className = 'garden-fx';
+    el.textContent = text;
+    el.style.left = `${xPercent}%`;
+    el.style.top = `${yPercent}%`;
+    fxLayer.appendChild(el);
+    addTimeout(() => el.remove(), 950);
+  }
+
+  /**
+   * 空からパタパタ飛んできてお庭に着地する演出
+   */
+  function flyInBird(birdId, targetX, targetY, delayMs = 0) {
+    const actor = birdActors.get(birdId);
+    if (!actor) return;
+
+    const fromLeft = targetX >= 50;
+    const startX = fromLeft ? -10 : 110;
+    const startY = 10 + Math.random() * 14;
+    const flyFacing = fromLeft ? 1 : -1;
+
+    clearActorAnims(actor);
+    actor.busyUntil = Date.now() + delayMs + 1400;
+
+    // 最初は画面外の空に配置（transitionなしで即移動）
+    actor.el.classList.add('is-instant', 'is-flying');
+    actor.el.style.left = `${startX}%`;
+    actor.el.style.top = `${startY}%`;
+    actor.el.style.zIndex = '90';
+    setActorPose(actor, 'side-flap', flyFacing);
+
+    const startT = setTimeout(() => {
+      if (isUnmounted) return;
+      actor.el.classList.remove('is-instant');
+      void actor.el.offsetWidth;
+
+      actor.x = targetX;
+      actor.y = targetY;
+      actor.el.style.left = `${targetX}%`;
+      actor.el.style.top = `${targetY}%`;
+      actor.el.style.zIndex = String(Math.round(targetY));
+
+      playAlternatingPose(actor, 'side-idle', 'side-flap', 110, 1120, () => {
+        actor.el.classList.remove('is-flying');
+        setActorPose(actor, 'front-idle', 1);
+      });
+    }, 60 + delayMs);
+    actor.animTimers.push(startT);
+  }
+
+  /**
+   * お散歩（パタパタ＆ぴょんぴょん移動）
+   */
+  function moveBird(birdId, nextX, nextY, onArrive = null) {
+    const actor = birdActors.get(birdId);
+    if (!actor) return;
+
+    const clampedX = Math.max(13, Math.min(87, nextX));
+    const clampedY = Math.max(48, Math.min(82, nextY));
+    const moveFacing = clampedX >= actor.x ? 1 : -1;
+
+    actor.x = clampedX;
+    actor.y = clampedY;
+    actor.busyUntil = Date.now() + 1250;
+
+    actor.el.classList.remove('is-instant', 'is-flying', 'is-mochi');
+    actor.el.style.left = `${clampedX}%`;
+    actor.el.style.top = `${clampedY}%`;
+    actor.el.style.zIndex = String(Math.round(clampedY));
+
+    setActorPose(actor, 'side-flap', moveFacing);
+    actor.el.classList.remove('is-hopping');
+    void actor.el.offsetWidth;
+    actor.el.classList.add('is-hopping');
+
+    playAlternatingPose(actor, 'side-idle', 'side-flap', 155, 1120, () => {
+      actor.el.classList.remove('is-hopping');
+      if (onArrive) {
+        onArrive();
+      } else {
+        setActorPose(actor, 'side-idle', moveFacing);
+      }
+    });
+  }
+
+  /**
+   * 9ポーズを使ったのんびり仕草（おもち・スサー・片羽つつき・後ろ姿・パタパタ水浴び・散歩）
+   */
+  function runIdleAction(birdId) {
+    const actor = birdActors.get(birdId);
+    if (!actor || Date.now() < actor.busyUntil) return;
+
+    const hasBathFurniture = (gameState.get().placedFurniture || []).includes('birdbath');
+    const roll = Math.random();
+
+    if (roll < 0.28) {
+      // お散歩
+      const nx = actor.x + (Math.random() * 32 - 16);
+      const ny = actor.y + (Math.random() * 14 - 7);
+      moveBird(birdId, nx, ny);
+    } else if (roll < 0.46) {
+      // 餅文鳥（正面もち）
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 3400;
+      actor.el.classList.add('is-mochi');
+      setActorPose(actor, 'front-mochi', 1);
+      spawnGardenFx('♪', actor.x, actor.y - 16);
+      const t = setTimeout(() => {
+        actor.el.classList.remove('is-mochi');
+        setActorPose(actor, 'front-idle', 1);
+      }, 3200);
+      actor.animTimers.push(t);
+    } else if (roll < 0.62) {
+      // スサー！（片翼＆片足ストレッチ）
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 2600;
+      actor.el.classList.remove('is-mochi');
+      setActorPose(actor, 'front-stretch', Math.random() > 0.5 ? 1 : -1);
+      const t = setTimeout(() => {
+        setActorPose(actor, 'front-idle', 1);
+      }, 2400);
+      actor.animTimers.push(t);
+    } else if (roll < 0.78) {
+      // 片羽つつき（羽繕い）
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 2600;
+      actor.el.classList.remove('is-mochi');
+      setActorPose(actor, 'front-preen', Math.random() > 0.5 ? 1 : -1);
+      const t = setTimeout(() => {
+        setActorPose(actor, 'front-idle', 1);
+      }, 2400);
+      actor.animTimers.push(t);
+    } else if (roll < 0.90) {
+      // 後ろ姿でキョロキョロ
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 2400;
+      actor.el.classList.remove('is-mochi');
+      setActorPose(actor, 'back-idle', 1);
+      const t = setTimeout(() => {
+        setActorPose(actor, 'front-idle', 1);
+      }, 2200);
+      actor.animTimers.push(t);
+    } else if (hasBathFurniture) {
+      // 水浴び場が置いてあるときは勝手に水浴びもする！
+      playBathForBird(birdId, 80, 62);
+    } else {
+      // 正面でおすまし
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 1800;
+      actor.el.classList.remove('is-mochi');
+      setActorPose(actor, 'front-idle', 1);
+    }
+  }
+
+  /**
+   * 1羽のパタパタ水浴び → 終わったら自動で羽繕い（片羽つつき）！
+   */
+  function playBathForBird(birdId, targetX, targetY) {
+    const actor = birdActors.get(birdId);
+    if (!actor) return;
+
+    actor.busyUntil = Date.now() + 5600;
+    moveBird(birdId, targetX, targetY, () => {
+      setActorPose(actor, 'front-flap', 1);
+      playAlternatingPose(actor, 'front-idle', 'front-flap', 115, 2200, () => {
+        // 水浴びのあとは片羽つつきで羽繕い！
+        setActorPose(actor, 'front-preen', 1);
+        spawnGardenFx('✨', actor.x, actor.y - 16);
+        const t = setTimeout(() => {
+          setActorPose(actor, 'front-idle', 1);
+        }, 1800);
+        actor.animTimers.push(t);
+      });
+
+      // 水しぶきエフェクト
+      for (let s = 0; s < 4; s++) {
+        const st = setTimeout(() => {
+          spawnGardenFx(
+            s % 2 === 0 ? '💦' : '💧',
+            actor.x + (Math.random() * 16 - 8),
+            actor.y - 12 - Math.random() * 8
+          );
+        }, s * 460);
+        actor.animTimers.push(st);
+      }
+    });
+  }
+
+  function renderAll(withFlyIn = true) {
+    clearAllTimers();
     birdActors.clear();
 
     const state = gameState.get();
@@ -135,8 +386,11 @@ export function mountGardenView(container, ctx) {
         <!-- 家具レイヤー -->
         <div class="garden-furniture-layer" id="garden-furniture-layer"></div>
 
-        <!-- ごはんボウル表示用 -->
+        <!-- ごはんボウル / 水浴び皿 -->
         <div class="garden-food-bowl" id="garden-food-bowl" hidden>🌾</div>
+        <div class="garden-bath-dish" id="garden-bath-dish" hidden>
+          <span class="garden-bath-dish__water"></span>
+        </div>
 
         <!-- 鳥レイヤー -->
         <div class="garden-birds-layer" id="garden-birds-layer"></div>
@@ -144,6 +398,7 @@ export function mountGardenView(container, ctx) {
         <!-- エフェクト層 -->
         <div class="garden-fx-layer" id="garden-fx-layer"></div>
 
+        <button type="button" class="garden-fly-btn" id="btn-replay-fly" title="飛来アニメを見る">🪽 呼び寄せ</button>
         <div class="garden-stage__hint">鳥をタップしてなでてみよう 💛</div>
       </section>
 
@@ -151,9 +406,12 @@ export function mountGardenView(container, ctx) {
       <div class="garden-selected-bar" id="garden-selected-bar" hidden></div>
 
       <!-- お庭アクションボタン -->
-      <div class="garden-actions">
+      <div class="garden-actions garden-actions--3">
         <button type="button" class="btn btn--secondary garden-action-btn" id="btn-feed">
           🌾 ごはん (${state.food})
+        </button>
+        <button type="button" class="btn btn--secondary garden-action-btn" id="btn-bath">
+          💦 水浴び
         </button>
         <button type="button" class="btn btn--secondary garden-action-btn" id="btn-decorate">
           🪴 模様替え
@@ -166,9 +424,9 @@ export function mountGardenView(container, ctx) {
     `;
 
     renderFurniture();
-    renderBirds();
+    renderBirds(withFlyIn);
     bindEvents();
-    startWandering();
+    startBehaviors();
   }
 
   function renderFurniture() {
@@ -187,7 +445,7 @@ export function mountGardenView(container, ctx) {
     });
   }
 
-  function renderBirds() {
+  function renderBirds(withFlyIn = true) {
     const layer = root.querySelector('#garden-birds-layer');
     layer.innerHTML = '';
 
@@ -197,11 +455,9 @@ export function mountGardenView(container, ctx) {
       const bState = gameState.getBirdState(birdId);
       if (!def || !bState) return;
 
-      // 初期位置をきれいに分散
       const spreadX = count === 1 ? 50 : 18 + (64 / (count - 1)) * idx;
-      const x = Math.max(14, Math.min(86, spreadX + (Math.random() * 8 - 4)));
-      const y = 52 + (idx % 2) * 18 + (Math.random() * 8 - 4);
-      const facing = Math.random() > 0.5 ? 1 : -1;
+      const x = Math.max(16, Math.min(84, spreadX + (Math.random() * 8 - 4)));
+      const y = 56 + (idx % 2) * 16 + (Math.random() * 6 - 3);
 
       const actorEl = document.createElement('button');
       actorEl.type = 'button';
@@ -216,11 +472,12 @@ export function mountGardenView(container, ctx) {
       actorEl.setAttribute('aria-label', `${displayName}をなでる`);
 
       actorEl.innerHTML = `
-        <div class="garden-bird__body" style="--facing:${facing}; --delay:${(idx * 0.35).toFixed(2)}s;">
+        <div class="garden-bird__body" style="--facing:1; --delay:${(idx * 0.35).toFixed(2)}s;">
           ${renderBirdVisual(def, {
             variantId: bState.activeVariant,
             accessoryId: bState.accessoryId,
-            size: 68,
+            size: 76,
+            pose: 'front-idle',
           })}
           ${level >= 5 ? '<span class="garden-bird__sparkle" aria-hidden="true">✨</span>' : ''}
         </div>
@@ -230,20 +487,20 @@ export function mountGardenView(container, ctx) {
       actorEl.addEventListener('click', () => handleBirdTap(birdId));
 
       layer.appendChild(actorEl);
-      birdActors.set(birdId, { el: actorEl, x, y, facing });
-    });
-  }
+      const actor = {
+        el: actorEl,
+        x,
+        y,
+        facing: 1,
+        busyUntil: 0,
+        animTimers: [],
+      };
+      birdActors.set(birdId, actor);
 
-  function spawnGardenFx(text, xPercent, yPercent) {
-    const fxLayer = root.querySelector('#garden-fx-layer');
-    if (!fxLayer) return;
-    const el = document.createElement('div');
-    el.className = 'garden-fx';
-    el.textContent = text;
-    el.style.left = `${xPercent}%`;
-    el.style.top = `${yPercent}%`;
-    fxLayer.appendChild(el);
-    setTimeout(() => el.remove(), 950);
+      if (withFlyIn) {
+        flyInBird(birdId, x, y, idx * 240);
+      }
+    });
   }
 
   function updateSelectedBar(birdId) {
@@ -267,12 +524,12 @@ export function mountGardenView(container, ctx) {
         <span class="hearts">${'♥'.repeat(level)}${'♡'.repeat(5 - level)}</span>
       </div>
       <button type="button" class="pill pill--accent garden-selected-bar__btn" id="btn-open-bird-detail">
-        着せ替え・詳細 ›
+        ポーズ・着せ替え ›
       </button>
     `;
     bar.querySelector('#btn-open-bird-detail').addEventListener('click', () => {
       sound.playTap();
-      openBirdDetail(birdId, () => renderAll());
+      openBirdDetail(birdId, () => renderAll(false));
     });
   }
 
@@ -283,13 +540,18 @@ export function mountGardenView(container, ctx) {
 
     sound.playChirp(def.chirpFreq);
 
-    // ぴょんと跳ねる演出
-    actor.el.classList.remove('is-happy');
+    actor.el.classList.remove('is-happy', 'is-mochi');
     void actor.el.offsetWidth;
     actor.el.classList.add('is-happy');
 
+    // タップすると正面羽広げパタパタで喜ぶ！
+    actor.busyUntil = Date.now() + 950;
+    playAlternatingPose(actor, 'front-idle', 'front-flap', 120, 720, () => {
+      setActorPose(actor, 'front-idle', 1);
+    });
+
     const res = gameState.addAffection(birdId, 4);
-    spawnGardenFx(res.leveledUp ? `♡${res.level} UP!` : '💛', actor.x, actor.y - 14);
+    spawnGardenFx(res.leveledUp ? `♡${res.level} UP!` : '💛', actor.x, actor.y - 16);
     if (res.leveledUp) {
       sound.playReward();
       showToast(`${def.name}のなかよし度が ♡${res.level} になりました！`);
@@ -312,31 +574,37 @@ export function mountGardenView(container, ctx) {
 
     sound.playReward();
 
-    // 中央にごはんボウルを出して鳥たちが集まる！
     const bowl = root.querySelector('#garden-food-bowl');
+    const bathDish = root.querySelector('#garden-bath-dish');
+    if (bathDish) bathDish.hidden = true;
     if (bowl) {
       bowl.hidden = false;
       bowl.classList.remove('is-active');
       void bowl.offsetWidth;
       bowl.classList.add('is-active');
-      setTimeout(() => {
+      addTimeout(() => {
         if (bowl) bowl.hidden = true;
-      }, 2200);
+      }, 3600);
     }
 
     let i = 0;
+    const total = Math.max(1, birdActors.size);
     birdActors.forEach((actor, birdId) => {
-      const angle = (i / Math.max(1, birdActors.size)) * Math.PI * 2;
-      const tx = 50 + Math.cos(angle) * 16;
-      const ty = 66 + Math.sin(angle) * 10;
-      moveBird(birdId, tx, ty);
-      setTimeout(() => {
-        spawnGardenFx('😋', tx, ty - 14);
-      }, 280 + i * 90);
+      const tx = total === 1 ? 37 : 50 + (i % 2 === 0 ? -15 : 15) + (i * 3 - 4);
+      const ty = 67 + ((i % 3) - 1) * 6;
+      const eatFacing = tx <= 50 ? 1 : -1; // ごはんボウル（中央50%）の方向を向く
+
+      actor.busyUntil = Date.now() + 3800;
+      moveBird(birdId, tx, ty, () => {
+        setActorPose(actor, 'side-eat', eatFacing);
+        spawnGardenFx('😋', actor.x, actor.y - 16);
+        playAlternatingPose(actor, 'side-idle', 'side-eat', 260, 2100, () => {
+          setActorPose(actor, 'front-idle', 1);
+        });
+      });
       i++;
     });
 
-    // 表示数値更新
     const foodEl = root.querySelector('#g-food');
     const pointsEl = root.querySelector('#g-points');
     const feedBtn = root.querySelector('#btn-feed');
@@ -359,34 +627,49 @@ export function mountGardenView(container, ctx) {
     }
   }
 
-  function moveBird(birdId, nextX, nextY) {
-    const actor = birdActors.get(birdId);
-    if (!actor) return;
-    const facing = nextX >= actor.x ? -1 : 1;
-    actor.x = Math.max(12, Math.min(88, nextX));
-    actor.y = Math.max(46, Math.min(82, nextY));
-    actor.facing = facing;
-    actor.el.style.left = `${actor.x}%`;
-    actor.el.style.top = `${actor.y}%`;
-    actor.el.style.zIndex = String(Math.round(actor.y));
-    const body = actor.el.querySelector('.garden-bird__body');
-    if (body) {
-      body.style.setProperty('--facing', String(facing));
+  function handleBath() {
+    if (visitingIds.length === 0) return;
+    sound.playTap();
+
+    const bowl = root.querySelector('#garden-food-bowl');
+    const bathDish = root.querySelector('#garden-bath-dish');
+    if (bowl) bowl.hidden = true;
+    if (bathDish) {
+      bathDish.hidden = false;
+      bathDish.classList.remove('is-active');
+      void bathDish.offsetWidth;
+      bathDish.classList.add('is-active');
+      addTimeout(() => {
+        if (bathDish) bathDish.hidden = true;
+      }, 3900);
     }
-    actor.el.classList.remove('is-hopping');
-    void actor.el.offsetWidth;
-    actor.el.classList.add('is-hopping');
+
+    let i = 0;
+    const total = Math.max(1, visitingIds.length);
+    visitingIds.forEach((birdId) => {
+      const tx = total === 1 ? 50 : 40 + (20 / (total - 1)) * i;
+      const ty = 66 + (i % 2 === 0 ? -3 : 4);
+      playBathForBird(birdId, tx, ty);
+      i++;
+    });
+
+    showToast('パタパタ水浴びタイム！終わったあとは羽繕いするよ💦', 2200);
   }
 
-  function startWandering() {
-    wanderTimer = setInterval(() => {
+  function handleReplayFlyIn() {
+    sound.playTap();
+    let idx = 0;
+    birdActors.forEach((actor, birdId) => {
+      flyInBird(birdId, actor.x, actor.y, idx * 220);
+      idx++;
+    });
+  }
+
+  function startBehaviors() {
+    behaviorTimer = setInterval(() => {
       if (visitingIds.length === 0) return;
       const pick = visitingIds[Math.floor(Math.random() * visitingIds.length)];
-      const actor = birdActors.get(pick);
-      if (!actor) return;
-      const nx = actor.x + (Math.random() * 28 - 14);
-      const ny = actor.y + (Math.random() * 14 - 7);
-      moveBird(pick, nx, ny);
+      runIdleAction(pick);
     }, 2400);
   }
 
@@ -528,7 +811,7 @@ export function mountGardenView(container, ctx) {
     backdrop.querySelector('#close-claimed').addEventListener('click', () => {
       sound.playTap();
       backdrop.remove();
-      renderAll();
+      renderAll(isBird);
     });
   }
 
@@ -552,6 +835,8 @@ export function mountGardenView(container, ctx) {
     }
 
     root.querySelector('#btn-feed').addEventListener('click', handleFeed);
+    root.querySelector('#btn-bath').addEventListener('click', handleBath);
+    root.querySelector('#btn-replay-fly').addEventListener('click', handleReplayFlyIn);
     root.querySelector('#btn-decorate').addEventListener('click', () => {
       sound.playTap();
       showDecorateModal();
@@ -562,10 +847,11 @@ export function mountGardenView(container, ctx) {
     });
   }
 
-  renderAll();
+  renderAll(true);
 
   return () => {
-    if (wanderTimer) clearInterval(wanderTimer);
+    isUnmounted = true;
+    clearAllTimers();
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
   };
 }

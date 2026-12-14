@@ -2,7 +2,49 @@ import { getVariant } from './data/birds.js';
 import { getAccessoryById } from './data/items.js';
 
 /**
- * 鳥のビジュアルHTMLを生成（将来 variant.image にAI画像パスを入れるだけで自動切替）
+ * 3x3 スプライトシートのポーズ定義
+ * 1行目: 正面普通 / 正面羽広げ / 正面もち
+ * 2行目: スサー / 片羽つつき / 後ろ姿
+ * 3行目: 横向き普通(右) / 横向き羽広げ(右) / 横向き下つつき(右)
+ */
+export const BIRD_POSES = {
+  'front-idle':    { row: 0, col: 0, label: '正面' },
+  'front-flap':    { row: 0, col: 1, label: 'パタパタ' },
+  'front-mochi':   { row: 0, col: 2, label: 'もち文鳥' },
+  'front-stretch': { row: 1, col: 0, label: 'スサー' },
+  'front-preen':   { row: 1, col: 1, label: '羽繕い' },
+  'back-idle':     { row: 1, col: 2, label: 'うしろ姿' },
+  'side-idle':     { row: 2, col: 0, label: '横向き' },
+  'side-flap':     { row: 2, col: 1, label: '羽ばたき' },
+  'side-eat':      { row: 2, col: 2, label: 'もぐもぐ' },
+};
+
+export const BIRD_POSE_KEYS = Object.keys(BIRD_POSES);
+
+export function getPoseBackgroundPosition(poseKey = 'front-idle') {
+  const pose = BIRD_POSES[poseKey] || BIRD_POSES['front-idle'];
+  return `${pose.col * 50}% ${pose.row * 50}%`;
+}
+
+/**
+ * DOM要素を作り直さずにポーズだけ瞬時に切り替える（パタパタアニメ用）
+ */
+export function setBirdVisualPose(containerEl, poseKey) {
+  if (!containerEl) return;
+  const visual = containerEl.querySelector('.bird-visual');
+  if (!visual) return;
+  visual.dataset.pose = poseKey;
+  const sprite = visual.querySelector('.bird-visual__sprite');
+  if (sprite) {
+    sprite.style.backgroundPosition = getPoseBackgroundPosition(poseKey);
+  }
+}
+
+/**
+ * 鳥のビジュアルHTMLを生成
+ * 1) variant.spriteSheet があれば 3x3 スプライトシートで描画
+ * 2) variant.image があれば単体画像で描画
+ * 3) どちらも未設定なら仮のSVGイラストで描画
  */
 export function renderBirdVisual(bird, options = {}) {
   const {
@@ -10,15 +52,36 @@ export function renderBirdVisual(bird, options = {}) {
     accessoryId = null,
     locked = false,
     size = 80,
+    pose = 'front-idle',
   } = options;
 
   const variant = getVariant(bird, variantId);
   const accessory = accessoryId ? getAccessoryById(accessoryId) : null;
 
-  // 将来AI画像が設定された場合は透過画像＋おしゃれ重ねで描画
+  // 1) 3x3 スプライトシート対応
+  if (variant && variant.spriteSheet) {
+    const bgPos = getPoseBackgroundPosition(pose);
+    return `
+      <div class="bird-visual bird-visual--sprite" data-pose="${pose}" style="width:${size}px;height:${size}px;">
+        <div
+          class="bird-visual__sprite${locked ? ' bird-visual__sprite--locked' : ''}"
+          style="background-image:url('${variant.spriteSheet}');background-position:${bgPos};"
+          role="img"
+          aria-label="${bird.name}"
+        ></div>
+        ${
+          !locked && accessory
+            ? `<svg class="bird-visual__acc" viewBox="0 0 100 100" aria-hidden="true">${accessory.svg}</svg>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
+  // 2) 単体画像対応
   if (!locked && variant && variant.image) {
     return `
-      <div class="bird-visual" style="width:${size}px;height:${size}px;">
+      <div class="bird-visual" data-pose="${pose}" style="width:${size}px;height:${size}px;">
         <img class="bird-visual__img" src="${variant.image}" alt="${bird.name}" draggable="false" />
         ${
           accessory
@@ -29,6 +92,7 @@ export function renderBirdVisual(bird, options = {}) {
     `;
   }
 
+  // 3) 仮SVGイラスト（未差し替えの鳥用）
   const p = variant?.palette || {
     body: '#cbd5e1',
     belly: '#e2e8f0',
@@ -42,7 +106,6 @@ export function renderBirdVisual(bird, options = {}) {
   const isShima = p.pattern === 'shimaenaga';
   const isParakeet = bird.silhouette === 'parakeet';
 
-  // パターン別の追加パーツ
   let patternSvg = '';
   if (!locked) {
     if (p.pattern === 'zebra') {
@@ -81,7 +144,6 @@ export function renderBirdVisual(bird, options = {}) {
         <circle cx="65" cy="44" r="3.6" fill="${p.cheek}" opacity="0.85"/>
       `;
     } else if (!isShima) {
-      // 文鳥などのほっぺハイライト
       patternSvg = `
         <ellipse cx="35" cy="45" rx="6.2" ry="4.5" fill="${p.cheek}" opacity="0.92"/>
         <ellipse cx="65" cy="45" rx="6.2" ry="4.5" fill="${p.cheek}" opacity="0.92"/>
@@ -101,26 +163,18 @@ export function renderBirdVisual(bird, options = {}) {
 
   const svg = `
     <svg class="bird-visual__svg${locked ? ' bird-visual__svg--locked' : ''}" viewBox="0 0 100 100" aria-hidden="true">
-      <!-- しっぽ -->
       ${tailSvg}
-      <!-- あし -->
       <path d="M41 80 L41 90 M37 90 L45 90 M59 80 L59 90 M55 90 L63 90" stroke="#d98a6c" stroke-width="3" stroke-linecap="round"/>
-      <!-- ころんと丸い体 -->
       <ellipse cx="50" cy="60" rx="${isShima ? 29 : 26}" ry="${isShima ? 25 : 23}" fill="${p.body}" stroke="#2d2638" stroke-width="2.4"/>
-      <!-- お腹 -->
       ${
         p.pattern !== 'gouldian'
           ? `<ellipse cx="50" cy="66" rx="18" ry="15" fill="${p.belly}" opacity="0.92"/>`
           : ''
       }
-      <!-- 頭 -->
       <circle cx="50" cy="40" r="${isShima ? 22 : 20}" fill="${p.head}" stroke="#2d2638" stroke-width="2.4"/>
-      <!-- つばさ -->
       <ellipse cx="26" cy="61" rx="7.5" ry="14" transform="rotate(14 26 61)" fill="${p.wing}" stroke="#2d2638" stroke-width="2.2"/>
       <ellipse cx="74" cy="61" rx="7.5" ry="14" transform="rotate(-14 74 61)" fill="${p.wing}" stroke="#2d2638" stroke-width="2.2"/>
-      <!-- 鳥ごとの模様・ほっぺ -->
       ${patternSvg}
-      <!-- おめめ -->
       ${
         !locked
           ? `
@@ -137,15 +191,13 @@ export function renderBirdVisual(bird, options = {}) {
           `
           : ''
       }
-      <!-- くちばし -->
       ${beakSvg}
-      <!-- おしゃれアイテム -->
       ${!locked && accessory ? accessory.svg : ''}
     </svg>
   `;
 
   return `
-    <div class="bird-visual" style="width:${size}px;height:${size}px;">
+    <div class="bird-visual" data-pose="${pose}" style="width:${size}px;height:${size}px;">
       ${svg}
     </div>
   `;

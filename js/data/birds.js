@@ -38,6 +38,7 @@ export const BIRDS = [
         id: 'sakura',
         name: '桜文鳥',
         cost: 0,
+        spriteSheet: './assets/birds/buncho-sakura-sheet.png',
         image: null,
         palette: {
           body: '#9ea7b8',

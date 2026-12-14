@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pocket-minigames-v2';
+const CACHE_NAME = 'pocket-minigames-v3';
 
 const PRECACHE_ASSETS = [
   './',
@@ -6,6 +6,7 @@ const PRECACHE_ASSETS = [
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-maskable.svg',
+  './assets/birds/buncho-sakura-sheet.png',
   './styles/theme.css',
   './styles/main.css',
   './styles/garden.css',

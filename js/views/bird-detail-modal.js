@@ -1,6 +1,11 @@
-import { getBirdById } from '../data/birds.js';
+import { getBirdById, getVariant } from '../data/birds.js';
 import { ACCESSORY_ITEMS } from '../data/items.js';
-import { renderBirdVisual } from '../bird-visual.js';
+import {
+  renderBirdVisual,
+  BIRD_POSES,
+  BIRD_POSE_KEYS,
+  setBirdVisualPose,
+} from '../bird-visual.js';
 import { escapeHtml } from '../state.js';
 
 /**
@@ -21,6 +26,8 @@ export function openBirdDetailModal(birdId, { gameState, sound, showToast }, onC
   backdrop.className = 'modal-backdrop';
   document.body.appendChild(backdrop);
 
+  let previewPoseIdx = 0;
+
   function render() {
     const state = gameState.get();
     const bState = gameState.getBirdState(birdId);
@@ -35,6 +42,9 @@ export function openBirdDetailModal(birdId, { gameState, sound, showToast }, onC
     );
     const displayName = escapeHtml(bState.nickname || bird.name);
     const nicknameAttr = escapeHtml(bState.nickname || '');
+    const activeVar = getVariant(bird, bState.activeVariant);
+    const hasSprite = Boolean(activeVar?.spriteSheet);
+    const currentPoseKey = BIRD_POSE_KEYS[previewPoseIdx % BIRD_POSE_KEYS.length];
 
     backdrop.innerHTML = `
       <div class="modal-card modal-card--scroll bird-detail-modal" role="dialog" aria-modal="true">
@@ -55,8 +65,14 @@ export function openBirdDetailModal(birdId, { gameState, sound, showToast }, onC
           ${renderBirdVisual(bird, {
             variantId: bState.activeVariant,
             accessoryId: bState.accessoryId,
-            size: 118,
+            size: 124,
+            pose: currentPoseKey,
           })}
+          ${
+            hasSprite
+              ? `<span class="bird-detail__pose-tag" id="bd-pose-tag">タップでポーズ切替：${BIRD_POSES[currentPoseKey].label}</span>`
+              : ''
+          }
         </div>
 
         <p class="bird-detail__bio">${bird.bio}</p>
@@ -170,8 +186,16 @@ export function openBirdDetailModal(birdId, { gameState, sound, showToast }, onC
       </div>
     `;
 
-    backdrop.querySelector('#bd-preview').addEventListener('click', () => {
+    const previewEl = backdrop.querySelector('#bd-preview');
+    previewEl.addEventListener('click', () => {
       sound.playChirp(bird.chirpFreq);
+      if (hasSprite) {
+        previewPoseIdx = (previewPoseIdx + 1) % BIRD_POSE_KEYS.length;
+        const nextPose = BIRD_POSE_KEYS[previewPoseIdx];
+        setBirdVisualPose(previewEl, nextPose);
+        const tag = backdrop.querySelector('#bd-pose-tag');
+        if (tag) tag.textContent = `タップでポーズ切替：${BIRD_POSES[nextPose].label}`;
+      }
     });
 
     backdrop.querySelector('#bd-pin').addEventListener('click', () => {

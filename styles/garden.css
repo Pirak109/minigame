@@ -137,7 +137,15 @@
   display: block;
 }
 
-.bird-visual__svg--locked {
+.bird-visual__sprite {
+  width: 100%;
+  height: 100%;
+  background-repeat: no-repeat;
+  background-size: 300% 300%;
+}
+
+.bird-visual__svg--locked,
+.bird-visual__sprite--locked {
   filter: brightness(0) opacity(0.22);
 }
 
@@ -147,6 +155,32 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+/* スプライトポーズごとのアクセサリー自動調整 */
+.bird-visual--sprite[data-pose="front-idle"] .bird-visual__acc {
+  transform: translateY(-7%) scale(0.84);
+}
+
+.bird-visual--sprite[data-pose="front-mochi"] .bird-visual__acc {
+  transform: translateY(11%) scale(0.84);
+}
+
+.bird-visual--sprite[data-pose="side-idle"] .bird-visual__acc {
+  transform: translate(11%, -4%) scale(0.8);
+}
+
+.bird-visual--sprite[data-pose="back-idle"] .bird-visual__acc {
+  transform: translateY(-6%) scale(0.82);
+}
+
+.bird-visual--sprite[data-pose="front-flap"] .bird-visual__acc,
+.bird-visual--sprite[data-pose="front-stretch"] .bird-visual__acc,
+.bird-visual--sprite[data-pose="front-preen"] .bird-visual__acc,
+.bird-visual--sprite[data-pose="side-flap"] .bird-visual__acc,
+.bird-visual--sprite[data-pose="side-eat"] .bird-visual__acc {
+  opacity: 0;
 }
 
 /* ============================================================
@@ -416,15 +450,83 @@
   animation: bowlPop 0.35s ease;
 }
 
+/* 水浴び皿 */
+.garden-bath-dish {
+  position: absolute;
+  left: 50%;
+  top: 72%;
+  transform: translate(-50%, -50%);
+  width: 96px;
+  height: 36px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  border: 3px solid #ffffff;
+  box-shadow: 0 5px 10px rgba(45, 38, 56, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 45;
+  pointer-events: none;
+}
+
+.garden-bath-dish[hidden] {
+  display: none;
+}
+
+.garden-bath-dish__water {
+  width: 82%;
+  height: 70%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #e0f7ff, #60c5f1);
+  animation: waterRipple 0.7s infinite ease-in-out;
+}
+
+.garden-bath-dish.is-active {
+  animation: bowlPop 0.35s ease;
+}
+
+/* 飛来リプレイボタン */
+.garden-fly-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--border-soft);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-sm);
+  z-index: 96;
+}
+
+.garden-fly-btn:active {
+  transform: scale(0.94);
+}
+
 /* お庭の鳥アクター */
 .garden-bird {
   position: absolute;
   transform: translate(-50%, -50%);
-  transition: left 1.15s ease-in-out, top 1.15s ease-in-out;
+  transition: left 1.12s ease-in-out, top 1.12s ease-in-out;
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 2px;
+}
+
+.garden-bird.is-instant {
+  transition: none;
+}
+
+.garden-bird.is-flying .garden-bird__shadow {
+  opacity: 0.18;
+  transform: scale(0.6);
+}
+
+.garden-bird.is-mochi .garden-bird__body {
+  animation: birdMochi 2.8s ease-in-out infinite;
 }
 
 .garden-bird__body {
@@ -517,9 +619,14 @@
   gap: 8px;
 }
 
+.garden-actions--3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .garden-action-btn {
-  padding: 10px 12px;
-  font-size: 0.85rem;
+  padding: 10px 8px;
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 
 .garden-play-cta {
@@ -616,12 +723,23 @@
 
 .bird-detail__preview {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   margin: 10px 0;
-  padding: 12px;
+  padding: 14px 12px 10px;
   border-radius: var(--radius-md);
   background: linear-gradient(180deg, #effaff, #e6f9e3);
   cursor: pointer;
+}
+
+.bird-detail__pose-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.8);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
 }
 
 .bird-detail__bio {
@@ -980,4 +1098,18 @@
 @keyframes sparkleFloat {
   0%, 100% { transform: translateY(0) scale(0.95); opacity: 0.7; }
   50% { transform: translateY(-4px) scale(1.12); opacity: 1; }
+}
+
+@keyframes birdMochi {
+  0%, 100% {
+    transform: scaleX(var(--facing, 1)) scaleY(1);
+  }
+  50% {
+    transform: scaleX(calc(var(--facing, 1) * 1.05)) scaleY(0.94);
+  }
+}
+
+@keyframes waterRipple {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.06); opacity: 1; }
 }
