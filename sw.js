@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pocket-minigames-v5';
+const CACHE_NAME = 'pocket-minigames-v6';
 
 const PRECACHE_ASSETS = [
   './',

@@ -4,29 +4,43 @@
  * （例: './assets/birds/buncho-sakura.webp'）を入れるだけで切り替わります。
  */
 
-export const AREAS = [
+export const GARDEN_ZONES = [
   {
-    id: 'home-garden',
-    name: 'おうちの窓辺',
-    subtitle: '身近なフィンチたちがくつろぐ、ひだまりの小さなお庭',
-    bgClass: 'garden-bg--home',
-    unlocked: true,
+    id: 'garden',
+    name: 'おうちの芝生',
+    icon: '🏡',
+    minX: 4,
+    maxX: 30,
+    centerX: 16.5,
   },
   {
-    id: 'green-forest',
-    name: '緑の森（準備中）',
-    subtitle: 'ゆくゆくは世界の森の鳥たちが遊びに来るエリア',
-    bgClass: 'garden-bg--forest',
-    unlocked: false,
+    id: 'forest',
+    name: '緑の森',
+    icon: '🌲',
+    minX: 36,
+    maxX: 63,
+    centerX: 50,
+  },
+  {
+    id: 'waterside',
+    name: '水辺',
+    icon: '💧',
+    minX: 69,
+    maxX: 95,
+    centerX: 83.5,
   },
 ];
+
+export function getZoneById(zoneId) {
+  return GARDEN_ZONES.find((z) => z.id === zoneId) || GARDEN_ZONES[0];
+}
 
 export const BIRDS = [
   {
     id: 'buncho',
     name: '文鳥',
     enName: 'Java Sparrow',
-    areaId: 'home-garden',
+    preferredZone: 'garden',
     starter: true,
     silhouette: 'finch',
     chirpFreq: 1180,
@@ -101,7 +115,7 @@ export const BIRDS = [
     id: 'kinka',
     name: 'キンカチョウ',
     enName: 'Zebra Finch',
-    areaId: 'home-garden',
+    preferredZone: 'garden',
     starter: false,
     silhouette: 'finch',
     chirpFreq: 1320,
@@ -175,7 +189,7 @@ export const BIRDS = [
     id: 'jushimatsu',
     name: 'ジュウシマツ',
     enName: 'Society Finch',
-    areaId: 'home-garden',
+    preferredZone: 'garden',
     starter: false,
     silhouette: 'finch',
     chirpFreq: 1080,
@@ -234,7 +248,7 @@ export const BIRDS = [
     id: 'kokin',
     name: 'コキンチョウ',
     enName: 'Gouldian Finch',
-    areaId: 'home-garden',
+    preferredZone: 'garden',
     starter: false,
     silhouette: 'finch',
     chirpFreq: 1420,
@@ -296,7 +310,7 @@ export const BIRDS = [
     id: 'kanoko',
     name: 'カノコスズメ',
     enName: 'Owl Finch',
-    areaId: 'home-garden',
+    preferredZone: 'garden',
     starter: false,
     silhouette: 'finch',
     chirpFreq: 1260,
@@ -340,7 +354,7 @@ export const BIRDS = [
     id: 'sekisei',
     name: 'セキセイインコ',
     enName: 'Budgerigar',
-    areaId: 'home-garden',
+    preferredZone: 'garden',
     starter: false,
     silhouette: 'parakeet',
     chirpFreq: 1520,
@@ -399,7 +413,7 @@ export const BIRDS = [
     id: 'shimaenaga',
     name: 'シマエナガ',
     enName: 'Long-tailed Tit',
-    areaId: 'home-garden',
+    preferredZone: 'forest',
     starter: false,
     silhouette: 'round',
     chirpFreq: 1680,

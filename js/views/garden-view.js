@@ -1,19 +1,36 @@
-import { AREAS, BIRDS, getBirdById } from '../data/birds.js';
+import {
+  GARDEN_ZONES,
+  BIRDS,
+  getBirdById,
+  getZoneById,
+} from '../data/birds.js';
 import { FURNITURE_ITEMS } from '../data/items.js';
 import { REWARD_TRACK } from '../data/rewards.js';
 import { renderBirdVisual, setBirdVisualPose } from '../bird-visual.js';
 import { escapeHtml } from '../state.js';
 
-const MAX_GARDEN_BIRDS = 7;
+const MAX_GARDEN_BIRDS = 9;
 
 export function mountGardenView(container, ctx) {
-  const { gameState, sound, showToast, navigate, toggleSound, openBirdDetail, openSettings } = ctx;
+  const {
+    gameState,
+    sound,
+    showToast,
+    navigate,
+    toggleSound,
+    openBirdDetail,
+    openSettings,
+  } = ctx;
 
-  let activeAreaId = AREAS[0].id;
   let behaviorTimer = null;
   let selectedBirdId = null;
   let visitingIds = [];
   let isUnmounted = false;
+
+  // 模様替えモード状態
+  let isDecorating = false;
+  let selectedFurnitureId = null;
+  let currentZoneIdx = 0;
 
   // 各鳥のアクター状態: id -> { el, x, y, facing, busyUntil, animTimers: [] }
   const birdActors = new Map();
@@ -74,9 +91,6 @@ export function mountGardenView(container, ctx) {
     }
   }
 
-  /**
-   * 2つのポーズを一定間隔で交互に切り替える（パタパタ羽ばたき・水浴び・ついばみ用）
-   */
   function playAlternatingPose(actor, poseA, poseB, intervalMs, durationMs, onEnd) {
     clearActorAnims(actor);
     let toggle = false;
@@ -111,16 +125,16 @@ export function mountGardenView(container, ctx) {
   }
 
   /**
-   * 空からパタパタ飛んできてお庭に着地する演出
+   * 鳥のお気に入りエリア周辺へ空から飛んでくる演出
    */
   function flyInBird(birdId, targetX, targetY, delayMs = 0) {
     const actor = birdActors.get(birdId);
     if (!actor) return;
 
-    const fromLeft = targetX >= 50;
-    const startX = fromLeft ? -10 : 110;
+    const fromLeft = Math.random() > 0.5;
+    const startX = fromLeft ? Math.max(-4, targetX - 18) : Math.min(104, targetX + 18);
     const startY = 16 + Math.random() * 12;
-    const flyFacing = fromLeft ? 1 : -1;
+    const flyFacing = targetX >= startX ? 1 : -1;
 
     clearActorAnims(actor);
     actor.busyUntil = Date.now() + delayMs + 1400;
@@ -151,15 +165,14 @@ export function mountGardenView(container, ctx) {
   }
 
   /**
-   * お散歩（パタパタ＆ぴょんぴょん移動）
+   * お散歩（パタパタ＆ぴょんぴょん移動：ワールド全体 4%〜96% に対応）
    */
   function moveBird(birdId, nextX, nextY, onArrive = null) {
     const actor = birdActors.get(birdId);
     if (!actor) return;
 
-    // 下部HUDと上部HUDを避けて芝生エリア（46%〜74%）でのびのび移動
-    const clampedX = Math.max(14, Math.min(86, nextX));
-    const clampedY = Math.max(46, Math.min(74, nextY));
+    const clampedX = Math.max(4, Math.min(96, nextX));
+    const clampedY = Math.max(46, Math.min(73, nextY));
     const moveFacing = clampedX >= actor.x ? 1 : -1;
 
     actor.x = clampedX;
@@ -187,14 +200,17 @@ export function mountGardenView(container, ctx) {
   }
 
   /**
-   * すずめ水浴び場が設置されているときだけ、たまに発生するパタパタ水浴び → 羽繕い
+   * すずめ水浴び場が設置されているときだけ、設置座標へ行って水浴び → 羽繕い！
    */
-  function playBathForBird(birdId, targetX, targetY) {
+  function playBathForBird(birdId, bathPos) {
     const actor = birdActors.get(birdId);
-    if (!actor) return;
+    if (!actor || !bathPos) return;
 
     actor.busyUntil = Date.now() + 5600;
-    moveBird(birdId, targetX, targetY, () => {
+    const tx = Math.max(5, Math.min(95, bathPos.x + (Math.random() * 2 - 1)));
+    const ty = Math.max(47, Math.min(73, bathPos.y + 3));
+
+    moveBird(birdId, tx, ty, () => {
       setActorPose(actor, 'front-flap', 1);
       playAlternatingPose(actor, 'front-idle', 'front-flap', 115, 2200, () => {
         setActorPose(actor, 'front-preen', 1);
@@ -209,7 +225,7 @@ export function mountGardenView(container, ctx) {
         const st = setTimeout(() => {
           spawnGardenFx(
             s % 2 === 0 ? '💦' : '💧',
-            actor.x + (Math.random() * 14 - 7),
+            actor.x + (Math.random() * 4 - 2),
             actor.y - 8 - Math.random() * 6
           );
         }, s * 460);
@@ -219,29 +235,34 @@ export function mountGardenView(container, ctx) {
   }
 
   /**
-   * 9ポーズを使ったのんびり仕草
-   * ※水浴びは「すずめ水浴び場」を設置しているときのみ低確率（約14%）で発生
+   * お気に入りエリア中心ののんびり仕草（たまに隣エリアへ遠征・水浴び場があれば確率で水浴び）
    */
   function runIdleAction(birdId) {
     const actor = birdActors.get(birdId);
-    if (!actor || Date.now() < actor.busyUntil) return;
+    const def = getBirdById(birdId);
+    if (!actor || !def || Date.now() < actor.busyUntil) return;
 
-    const hasBathFurniture = (gameState.get().placedFurniture || []).includes('birdbath');
+    const bathPos = gameState.getFurniturePlacement('birdbath');
     const roll = Math.random();
 
-    if (hasBathFurniture && roll < 0.14) {
-      // 水浴び場付近（rightスロット）へ行って水浴び！
-      playBathForBird(birdId, 80, 56);
+    if (bathPos && roll < 0.14) {
+      playBathForBird(birdId, bathPos);
       return;
     }
 
-    if (roll < 0.36) {
-      // お散歩
-      const nx = actor.x + (Math.random() * 34 - 17);
-      const ny = actor.y + (Math.random() * 16 - 8);
+    if (roll < 0.38) {
+      const zone = getZoneById(def.preferredZone);
+      // 80%はお気に入りエリア内でお散歩、20%は少し遠くまで遠征
+      let nx;
+      if (Math.random() < 0.8) {
+        nx = actor.x + (Math.random() * 14 - 7);
+        nx = Math.max(zone.minX, Math.min(zone.maxX, nx));
+      } else {
+        nx = actor.x + (Math.random() * 24 - 12);
+      }
+      const ny = actor.y + (Math.random() * 14 - 7);
       moveBird(birdId, nx, ny);
-    } else if (roll < 0.54) {
-      // 餅文鳥（正面もち）
+    } else if (roll < 0.55) {
       clearActorAnims(actor);
       actor.busyUntil = Date.now() + 3400;
       actor.el.classList.add('is-mochi');
@@ -252,8 +273,7 @@ export function mountGardenView(container, ctx) {
         setActorPose(actor, 'front-idle', 1);
       }, 3200);
       actor.animTimers.push(t);
-    } else if (roll < 0.70) {
-      // スサー！（片翼＆片足ストレッチ）
+    } else if (roll < 0.71) {
       clearActorAnims(actor);
       actor.busyUntil = Date.now() + 2600;
       actor.el.classList.remove('is-mochi');
@@ -262,8 +282,7 @@ export function mountGardenView(container, ctx) {
         setActorPose(actor, 'front-idle', 1);
       }, 2400);
       actor.animTimers.push(t);
-    } else if (roll < 0.85) {
-      // 片羽つつき（羽繕い）
+    } else if (roll < 0.86) {
       clearActorAnims(actor);
       actor.busyUntil = Date.now() + 2600;
       actor.el.classList.remove('is-mochi');
@@ -273,7 +292,6 @@ export function mountGardenView(container, ctx) {
       }, 2400);
       actor.animTimers.push(t);
     } else if (roll < 0.94) {
-      // 後ろ姿
       clearActorAnims(actor);
       actor.busyUntil = Date.now() + 2400;
       actor.el.classList.remove('is-mochi');
@@ -283,12 +301,49 @@ export function mountGardenView(container, ctx) {
       }, 2200);
       actor.animTimers.push(t);
     } else {
-      // 正面でおすまし
       clearActorAnims(actor);
       actor.busyUntil = Date.now() + 1800;
       actor.el.classList.remove('is-mochi');
       setActorPose(actor, 'front-idle', 1);
     }
+  }
+
+  function getCurrentViewCenterXPercent() {
+    const vp = root.querySelector('#garden-viewport');
+    const world = root.querySelector('#garden-world');
+    if (!vp || !world || world.clientWidth === 0) return 16.5;
+    const centerPx = vp.scrollLeft + vp.clientWidth / 2;
+    return Math.max(8, Math.min(92, (centerPx / world.clientWidth) * 100));
+  }
+
+  function updateZoneChipFromScroll() {
+    const vp = root.querySelector('#garden-viewport');
+    const world = root.querySelector('#garden-world');
+    const chip = root.querySelector('#btn-zone-jump');
+    if (!vp || !world || !chip) return;
+
+    const pct = getCurrentViewCenterXPercent();
+    let idx = 0;
+    if (pct >= 66.6) idx = 2;
+    else if (pct >= 33.3) idx = 1;
+
+    currentZoneIdx = idx;
+    const z = GARDEN_ZONES[idx];
+    chip.textContent = `${z.icon} ${z.name}`;
+
+    // スクロールしたら初回スワイプヒントを消す
+    const swipeHint = root.querySelector('#garden-swipe-hint');
+    if (swipeHint && vp.scrollLeft > 24) {
+      swipeHint.classList.add('is-hidden');
+    }
+  }
+
+  function scrollToZone(zoneIdx) {
+    const vp = root.querySelector('#garden-viewport');
+    const world = root.querySelector('#garden-world');
+    if (!vp || !world) return;
+    const targetLeft = (world.clientWidth / 3) * zoneIdx;
+    vp.scrollTo({ left: targetLeft, behavior: 'smooth' });
   }
 
   function renderAll(withFlyIn = true) {
@@ -312,145 +367,347 @@ export function mountGardenView(container, ctx) {
         : '';
 
     root.innerHTML = `
-      <!-- 全画面の箱庭ステージ -->
-      <section class="garden-stage garden-stage--full garden-bg--home" id="garden-stage">
-        <div class="garden-sky">
-          <div class="garden-sun"></div>
-          <div class="garden-cloud garden-cloud--1"></div>
-          <div class="garden-cloud garden-cloud--2"></div>
-        </div>
-        <div class="garden-hills"></div>
-        <div class="garden-fence"></div>
-        <div class="garden-ground"></div>
-
-        <!-- 家具レイヤー -->
-        <div class="garden-furniture-layer" id="garden-furniture-layer"></div>
-
-        <!-- ごはんボウル -->
-        <div class="garden-food-bowl" id="garden-food-bowl" hidden>🌾</div>
-
-        <!-- 鳥レイヤー -->
-        <div class="garden-birds-layer" id="garden-birds-layer"></div>
-
-        <!-- エフェクト層 -->
-        <div class="garden-fx-layer" id="garden-fx-layer"></div>
-
-        <!-- 上部オーバーレイHUD（ソシャゲ風） -->
-        <div class="garden-hud-top">
-          <div class="garden-top-row">
-            <div class="garden-top-pills">
-              <button type="button" class="hud-pill hud-pill--area" id="btn-area-info">
-                🌿 ${AREAS.find((a) => a.id === activeAreaId)?.name || 'お庭'}
-              </button>
-              <div class="hud-pill">
-                <span>✨</span><strong id="g-points">${state.points.toLocaleString()}</strong>
-              </div>
-              <div class="hud-pill">
-                <span>🐦</span><strong>${unlockedCount}/${BIRDS.length}</strong>
-              </div>
-            </div>
-            <div class="garden-top-btns">
-              <button type="button" class="hud-circle-btn" id="g-btn-sound" aria-label="効果音切替">
-                ${sound.enabled ? '🔊' : '🔇'}
-              </button>
-              <button type="button" class="hud-circle-btn" id="g-btn-settings" aria-label="設定・機種変更">
-                ⚙️
-              </button>
-            </div>
+      <!-- 横スクロール可能なパノラマ箱庭ビューポート -->
+      <div class="garden-viewport" id="garden-viewport">
+        <div class="garden-world" id="garden-world">
+          <!-- 3エリア連続背景（左：おうちの芝生 / 中央：緑の森 / 右：水辺） -->
+          <div class="garden-panorama-sky">
+            <div class="garden-sun"></div>
+            <div class="garden-cloud garden-cloud--1"></div>
+            <div class="garden-cloud garden-cloud--2"></div>
+            <div class="garden-cloud garden-cloud--3"></div>
+            <div class="garden-cloud garden-cloud--4"></div>
           </div>
 
-          <!-- コンパクトな共通ごほうびバー -->
-          <div class="hud-milestone${claimable.length > 0 ? ' is-ready' : ''}">
-            <div class="hud-milestone__main">
-              <div class="hud-milestone__top">
-                <span class="hud-milestone__label">
-                  ${claimable.length > 0 ? `🎁 ごほうび ${claimable.length}件 到着！` : `${nextMs.reward.icon} ${nextMs.reward.label}`}
-                </span>
-                <span class="hud-milestone__remain">
-                  ${nextMs.ready ? '受取OK' : `あと ${nextMs.remaining.toLocaleString()}pt`}
-                </span>
-              </div>
-              <div class="progress-bar progress-bar--sm">
-                <div class="progress-bar__fill" style="width:${nextMs.percent}%"></div>
-              </div>
-              ${
-                nextBirdText
-                  ? `<div class="hud-milestone__sub">累計 ${state.totalPoints.toLocaleString()}pt ・ ${nextBirdText}</div>`
-                  : `<div class="hud-milestone__sub">累計 ${state.totalPoints.toLocaleString()}pt</div>`
-              }
-            </div>
-            ${
-              claimable.length > 0
-                ? `<button type="button" class="btn btn--primary hud-milestone__claim" id="btn-claim-reward">受け取る</button>`
-                : `<button type="button" class="hud-milestone__list" id="btn-reward-list">一覧</button>`
-            }
+          <!-- 左：おうちの芝生 景観 -->
+          <div class="zone-decor zone-decor--garden">
+            <div class="garden-hills"></div>
+            <div class="garden-fence"></div>
+            <div class="zone-tuft zone-tuft--1">🌼</div>
+            <div class="zone-tuft zone-tuft--2">🍀</div>
           </div>
-        </div>
 
-        <!-- 下部オーバーレイHUD（ソシャゲ風フローティングボタン） -->
-        <div class="garden-hud-bottom">
-          <div class="garden-selected-bar" id="garden-selected-bar" hidden></div>
+          <!-- 中央：緑の森 景観 -->
+          <div class="zone-decor zone-decor--forest">
+            <div class="forest-canopy forest-canopy--1"></div>
+            <div class="forest-canopy forest-canopy--2"></div>
+            <div class="forest-tree forest-tree--1">🌲</div>
+            <div class="forest-tree forest-tree--2">🌳</div>
+            <div class="forest-tree forest-tree--3">🌲</div>
+            <div class="forest-stump">🪵</div>
+            <div class="forest-mushroom">🍄</div>
+          </div>
 
-          <div class="hud-dock">
-            <div class="hud-dock__left">
-              <button type="button" class="hud-fab" id="btn-feed">
-                <span class="hud-fab__badge" id="g-food">${state.food}</span>
-                <span class="hud-fab__icon">🌾</span>
-                <span class="hud-fab__label">ごはん</span>
-              </button>
-              <button type="button" class="hud-fab" id="btn-decorate">
-                <span class="hud-fab__icon">🪴</span>
-                <span class="hud-fab__label">模様替え</span>
-              </button>
+          <!-- 右：水辺 景観 -->
+          <div class="zone-decor zone-decor--waterside">
+            <div class="water-hills"></div>
+            <div class="water-pond">
+              <div class="water-shimmer water-shimmer--1"></div>
+              <div class="water-shimmer water-shimmer--2"></div>
             </div>
+            <div class="water-reed water-reed--1">🌾</div>
+            <div class="water-reed water-reed--2">🪷</div>
+            <div class="water-stone water-stone--1"></div>
+            <div class="water-stone water-stone--2"></div>
+          </div>
 
-            <button type="button" class="hud-play-btn" id="btn-go-games">
-              <span class="hud-play-btn__icon">🎮</span>
-              <span class="hud-play-btn__text">
-                <strong>あそぶ</strong>
-                <small>ミニゲーム</small>
-              </span>
+          <div class="garden-panorama-ground"></div>
+
+          <!-- 模様替えモード時の配置ガイド領域 -->
+          <div class="garden-place-zone" id="garden-place-zone" hidden>
+            <span class="garden-place-zone__label">ここをタップして配置 👆</span>
+          </div>
+
+          <!-- 家具レイヤー（自由座標配置） -->
+          <div class="garden-furniture-layer" id="garden-furniture-layer"></div>
+
+          <!-- ごはんボウル -->
+          <div class="garden-food-bowl" id="garden-food-bowl" hidden>🌾</div>
+
+          <!-- 鳥レイヤー -->
+          <div class="garden-birds-layer" id="garden-birds-layer"></div>
+
+          <!-- エフェクト層 -->
+          <div class="garden-fx-layer" id="garden-fx-layer"></div>
+        </div>
+      </div>
+
+      <!-- 初回スワイプ案内 -->
+      <div class="garden-swipe-hint" id="garden-swipe-hint">← 横スクロールで森・水辺も見えるよ →</div>
+
+      <!-- 上部オーバーレイHUD（通常モード） -->
+      <div class="garden-hud-top" id="garden-hud-top">
+        <div class="garden-top-row">
+          <div class="garden-top-pills">
+            <button type="button" class="hud-pill hud-pill--area" id="btn-zone-jump" title="タップでエリア移動">
+              🏡 おうちの芝生
+            </button>
+            <div class="hud-pill">
+              <span>✨</span><strong id="g-points">${state.points.toLocaleString()}</strong>
+            </div>
+            <div class="hud-pill">
+              <span>🐦</span><strong>${unlockedCount}/${BIRDS.length}</strong>
+            </div>
+          </div>
+          <div class="garden-top-btns">
+            <button type="button" class="hud-circle-btn" id="g-btn-sound" aria-label="効果音切替">
+              ${sound.enabled ? '🔊' : '🔇'}
+            </button>
+            <button type="button" class="hud-circle-btn" id="g-btn-settings" aria-label="設定・機種変更">
+              ⚙️
             </button>
           </div>
         </div>
-      </section>
+
+        <div class="hud-milestone${claimable.length > 0 ? ' is-ready' : ''}">
+          <div class="hud-milestone__main">
+            <div class="hud-milestone__top">
+              <span class="hud-milestone__label">
+                ${claimable.length > 0 ? `🎁 ごほうび ${claimable.length}件 到着！` : `${nextMs.reward.icon} ${nextMs.reward.label}`}
+              </span>
+              <span class="hud-milestone__remain">
+                ${nextMs.ready ? '受取OK' : `あと ${nextMs.remaining.toLocaleString()}pt`}
+              </span>
+            </div>
+            <div class="progress-bar progress-bar--sm">
+              <div class="progress-bar__fill" style="width:${nextMs.percent}%"></div>
+            </div>
+            ${
+              nextBirdText
+                ? `<div class="hud-milestone__sub">累計 ${state.totalPoints.toLocaleString()}pt ・ ${nextBirdText}</div>`
+                : `<div class="hud-milestone__sub">累計 ${state.totalPoints.toLocaleString()}pt</div>`
+            }
+          </div>
+          ${
+            claimable.length > 0
+              ? `<button type="button" class="btn btn--primary hud-milestone__claim" id="btn-claim-reward">受け取る</button>`
+              : `<button type="button" class="hud-milestone__list" id="btn-reward-list">一覧</button>`
+          }
+        </div>
+      </div>
+
+      <!-- 模様替えモード専用 上部バー -->
+      <div class="decorate-hud-top" id="decorate-hud-top" hidden>
+        <div class="decorate-banner">
+          <div class="decorate-banner__text">
+            <strong>🪴 模様替えモード</strong>
+            <span>家具を選んで好きな地面をタップ（横スクロールOK）</span>
+          </div>
+          <button type="button" class="btn btn--primary decorate-done-btn" id="btn-decorate-done">✓ 完了</button>
+        </div>
+      </div>
+
+      <!-- 下部オーバーレイHUD（通常モード） -->
+      <div class="garden-hud-bottom" id="garden-hud-bottom">
+        <div class="garden-selected-bar" id="garden-selected-bar" hidden></div>
+
+        <div class="hud-dock">
+          <div class="hud-dock__left">
+            <button type="button" class="hud-fab" id="btn-feed">
+              <span class="hud-fab__badge" id="g-food">${state.food}</span>
+              <span class="hud-fab__icon">🌾</span>
+              <span class="hud-fab__label">ごはん</span>
+            </button>
+            <button type="button" class="hud-fab" id="btn-decorate">
+              <span class="hud-fab__icon">🪴</span>
+              <span class="hud-fab__label">模様替え</span>
+            </button>
+          </div>
+
+          <button type="button" class="hud-play-btn" id="btn-go-games">
+            <span class="hud-play-btn__icon">🎮</span>
+            <span class="hud-play-btn__text">
+              <strong>あそぶ</strong>
+              <small>ミニゲーム</small>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 模様替えモード専用 下部家具トレイ -->
+      <div class="decorate-hud-bottom" id="decorate-hud-bottom" hidden>
+        <div class="decorate-tray-card" id="decorate-tray-card"></div>
+      </div>
     `;
 
     renderFurniture();
     renderBirds(withFlyIn);
     bindEvents();
     startBehaviors();
+
+    // 4秒後に初回スワイプ案内をフェードアウト
+    addTimeout(() => {
+      const hint = root.querySelector('#garden-swipe-hint');
+      if (hint) hint.classList.add('is-hidden');
+    }, 4500);
   }
 
   function renderFurniture() {
     const layer = root.querySelector('#garden-furniture-layer');
-    const placed = gameState.get().placedFurniture || [];
+    if (!layer) return;
+    const state = gameState.get();
+    const placements = state.furniturePlacements || {};
     layer.innerHTML = '';
 
-    placed.forEach((id) => {
+    Object.entries(placements).forEach(([id, pos]) => {
       const item = FURNITURE_ITEMS.find((f) => f.id === id);
-      if (!item) return;
-      const el = document.createElement('div');
-      el.className = `garden-prop garden-prop--${item.slot}`;
+      if (!item || !pos) return;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = `garden-prop${isDecorating && selectedFurnitureId === id ? ' is-selected-prop' : ''}`;
+      el.dataset.furnitureId = id;
+      el.style.left = `${pos.x}%`;
+      el.style.top = `${pos.y}%`;
+      el.style.zIndex = String(Math.round(pos.y) - 1);
       el.title = item.name;
       el.innerHTML = `<span class="garden-prop__icon">${item.icon}</span>`;
+
+      el.addEventListener('click', (e) => {
+        if (!isDecorating) return;
+        e.stopPropagation();
+        sound.playTap();
+        selectedFurnitureId = id;
+        renderFurniture();
+        renderDecorateTray();
+      });
+
       layer.appendChild(el);
     });
+  }
+
+  function renderDecorateTray() {
+    const tray = root.querySelector('#decorate-tray-card');
+    if (!tray) return;
+    const state = gameState.get();
+    const owned = FURNITURE_ITEMS.filter((f) => state.ownedFurniture.includes(f.id));
+
+    if (owned.length === 0) {
+      tray.innerHTML = `
+        <div class="decorate-empty-row">
+          <span>まだ家具を持っていません。ショップやごほうびで手に入れよう！</span>
+          <button type="button" class="btn btn--primary decorate-shop-btn" id="btn-dec-shop">🛍️ ショップ</button>
+        </div>
+      `;
+      tray.querySelector('#btn-dec-shop').addEventListener('click', () => {
+        sound.playTap();
+        setDecorateMode(false);
+        navigate('#/shop');
+      });
+      return;
+    }
+
+    if (!selectedFurnitureId || !state.ownedFurniture.includes(selectedFurnitureId)) {
+      selectedFurnitureId = owned[0].id;
+    }
+
+    const isSelectedPlaced = Boolean(state.furniturePlacements?.[selectedFurnitureId]);
+    const selectedItem = owned.find((f) => f.id === selectedFurnitureId);
+
+    tray.innerHTML = `
+      <div class="decorate-tray-head">
+        <span class="decorate-tray-status">
+          選択中：<strong>${selectedItem.icon} ${selectedItem.name}</strong>
+          <small>${isSelectedPlaced ? '（地面タップで移動）' : '（地面タップで配置）'}</small>
+        </span>
+        ${
+          isSelectedPlaced
+            ? `<button type="button" class="decorate-remove-btn" id="btn-remove-prop">📦 しまう</button>`
+            : ''
+        }
+      </div>
+      <div class="decorate-tray-scroll">
+        ${owned
+          .map((item) => {
+            const placed = Boolean(state.furniturePlacements?.[item.id]);
+            const active = item.id === selectedFurnitureId;
+            return `
+              <button type="button" class="decorate-chip${active ? ' is-active' : ''}" data-item-id="${item.id}">
+                <span class="decorate-chip__icon">${item.icon}</span>
+                <span class="decorate-chip__name">${item.name}</span>
+                <span class="decorate-chip__badge">${placed ? '設置中' : '未設置'}</span>
+              </button>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+
+    tray.querySelectorAll('.decorate-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playTap();
+        selectedFurnitureId = btn.dataset.itemId;
+        renderFurniture();
+        renderDecorateTray();
+      });
+    });
+
+    const removeBtn = tray.querySelector('#btn-remove-prop');
+    if (removeBtn) {
+      removeBtn.addEventListener('click', () => {
+        sound.playTap();
+        gameState.removeFurniturePlacement(selectedFurnitureId);
+        renderFurniture();
+        renderDecorateTray();
+        showToast(`${selectedItem.name}をしまいました`, 1300);
+      });
+    }
+  }
+
+  function setDecorateMode(active) {
+    isDecorating = active;
+    root.classList.toggle('is-decorating', active);
+
+    const hudTop = root.querySelector('#garden-hud-top');
+    const hudBottom = root.querySelector('#garden-hud-bottom');
+    const decTop = root.querySelector('#decorate-hud-top');
+    const decBottom = root.querySelector('#decorate-hud-bottom');
+    const placeZone = root.querySelector('#garden-place-zone');
+
+    if (hudTop) hudTop.hidden = active;
+    if (hudBottom) hudBottom.hidden = active;
+    if (decTop) decTop.hidden = !active;
+    if (decBottom) decBottom.hidden = !active;
+    if (placeZone) placeZone.hidden = !active;
+
+    if (active) {
+      selectedBirdId = null;
+      const bar = root.querySelector('#garden-selected-bar');
+      if (bar) bar.hidden = true;
+      renderDecorateTray();
+    }
+    renderFurniture();
   }
 
   function renderBirds(withFlyIn = true) {
     const layer = root.querySelector('#garden-birds-layer');
     layer.innerHTML = '';
 
-    const count = visitingIds.length;
-    visitingIds.forEach((birdId, idx) => {
+    // 鳥をお気に入りエリアごとに均等分散させる
+    const zoneBuckets = new Map();
+    visitingIds.forEach((id) => {
+      const def = getBirdById(id);
+      const zId = def?.preferredZone || 'garden';
+      if (!zoneBuckets.has(zId)) zoneBuckets.set(zId, []);
+      zoneBuckets.get(zId).push(id);
+    });
+
+    let globalIdx = 0;
+    visitingIds.forEach((birdId) => {
       const def = getBirdById(birdId);
       const bState = gameState.getBirdState(birdId);
       if (!def || !bState) return;
 
-      const spreadX = count === 1 ? 50 : 20 + (60 / (count - 1)) * idx;
-      const x = Math.max(16, Math.min(84, spreadX + (Math.random() * 8 - 4)));
-      const y = 52 + (idx % 2) * 14 + (Math.random() * 6 - 3);
+      const zone = getZoneById(def.preferredZone);
+      const bucket = zoneBuckets.get(zone.id) || [birdId];
+      const localIdx = bucket.indexOf(birdId);
+      const count = bucket.length;
+
+      const spreadX =
+        count === 1
+          ? zone.centerX
+          : zone.minX + 3 + ((zone.maxX - zone.minX - 6) / (count - 1)) * localIdx;
+      const x = Math.max(zone.minX, Math.min(zone.maxX, spreadX + (Math.random() * 3 - 1.5)));
+      const y = 52 + (localIdx % 2) * 13 + (Math.random() * 5 - 2.5);
 
       const actorEl = document.createElement('button');
       actorEl.type = 'button';
@@ -465,7 +722,7 @@ export function mountGardenView(container, ctx) {
       actorEl.setAttribute('aria-label', `${displayName}をなでる`);
 
       actorEl.innerHTML = `
-        <div class="garden-bird__body" style="--facing:1; --delay:${(idx * 0.35).toFixed(2)}s;">
+        <div class="garden-bird__body" style="--facing:1; --delay:${(globalIdx * 0.35).toFixed(2)}s;">
           ${renderBirdVisual(def, {
             variantId: bState.activeVariant,
             accessoryId: bState.accessoryId,
@@ -478,6 +735,7 @@ export function mountGardenView(container, ctx) {
       `;
 
       actorEl.addEventListener('click', (e) => {
+        if (isDecorating) return;
         e.stopPropagation();
         handleBirdTap(birdId);
       });
@@ -494,8 +752,9 @@ export function mountGardenView(container, ctx) {
       birdActors.set(birdId, actor);
 
       if (withFlyIn) {
-        flyInBird(birdId, x, y, idx * 240);
+        flyInBird(birdId, x, y, globalIdx * 240);
       }
+      globalIdx++;
     });
   }
 
@@ -560,11 +819,10 @@ export function mountGardenView(container, ctx) {
       setActorPose(actor, 'front-idle', 1);
     });
 
-    // 1日3回まで好感度アップ。4回目以降も可愛く反応は続ける！
     const res = gameState.petBird(birdId);
     if (res.gained) {
       spawnGardenFx(
-        res.leveledUp ? `♡${res.level} UP!` : `💛 +♡`,
+        res.leveledUp ? `♡${res.level} UP!` : '💛 +♡',
         actor.x,
         actor.y - 10
       );
@@ -593,8 +851,13 @@ export function mountGardenView(container, ctx) {
 
     sound.playReward();
 
+    // いま見ているエリアの中央にごはんボウルを置く！
+    const bowlX = getCurrentViewCenterXPercent();
+    const bowlY = 61;
     const bowl = root.querySelector('#garden-food-bowl');
     if (bowl) {
+      bowl.style.left = `${bowlX}%`;
+      bowl.style.top = `${bowlY}%`;
       bowl.hidden = false;
       bowl.classList.remove('is-active');
       void bowl.offsetWidth;
@@ -607,9 +870,10 @@ export function mountGardenView(container, ctx) {
     let i = 0;
     const total = Math.max(1, birdActors.size);
     birdActors.forEach((actor, birdId) => {
-      const tx = total === 1 ? 38 : 50 + (i % 2 === 0 ? -15 : 15) + (i * 3 - 4);
-      const ty = 60 + ((i % 3) - 1) * 5;
-      const eatFacing = tx <= 50 ? 1 : -1;
+      const offset = total === 1 ? -4.5 : (i % 2 === 0 ? -5.5 : 5.5) + ((i - 1) * 1.2);
+      const tx = Math.max(5, Math.min(95, bowlX + offset));
+      const ty = bowlY + ((i % 3) - 1) * 4.5;
+      const eatFacing = tx <= bowlX ? 1 : -1;
 
       actor.busyUntil = Date.now() + 3800;
       moveBird(birdId, tx, ty, () => {
@@ -648,42 +912,6 @@ export function mountGardenView(container, ctx) {
       const pick = visitingIds[Math.floor(Math.random() * visitingIds.length)];
       runIdleAction(pick);
     }, 2400);
-  }
-
-  function showAreaModal() {
-    const backdrop = document.createElement('div');
-    backdrop.className = 'modal-backdrop';
-    backdrop.innerHTML = `
-      <div class="modal-card" role="dialog" aria-modal="true">
-        <h2 class="modal-card__title">🗺️ エリアせんたく</h2>
-        <p class="modal-card__sub">ゆくゆくは世界中の鳥がいるいろんなエリアへ出かけられます</p>
-        <div class="decorate-list">
-          ${AREAS.map(
-            (a) => `
-            <div class="decorate-item${a.id === activeAreaId ? ' is-placed' : ''}">
-              <span class="decorate-item__icon">${a.unlocked ? '🌿' : '🔒'}</span>
-              <div style="flex:1;text-align:left;">
-                <div class="decorate-item__name">${a.name}</div>
-                <div style="font-size:0.72rem;color:var(--text-muted);">${a.subtitle}</div>
-              </div>
-              <span class="pill ${a.id === activeAreaId ? 'pill--accent' : ''}">${a.unlocked ? 'いまここ' : '準備中'}</span>
-            </div>
-          `
-          ).join('')}
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn--secondary btn--full" id="close-area">とじる</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(backdrop);
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) backdrop.remove();
-    });
-    backdrop.querySelector('#close-area').addEventListener('click', () => {
-      sound.playTap();
-      backdrop.remove();
-    });
   }
 
   function showRewardListModal() {
@@ -727,77 +955,6 @@ export function mountGardenView(container, ctx) {
     });
   }
 
-  function showDecorateModal() {
-    const state = gameState.get();
-    const owned = FURNITURE_ITEMS.filter((f) => state.ownedFurniture.includes(f.id));
-
-    const backdrop = document.createElement('div');
-    backdrop.className = 'modal-backdrop';
-    backdrop.innerHTML = `
-      <div class="modal-card" role="dialog" aria-modal="true">
-        <h2 class="modal-card__title">🪴 お庭の模様替え</h2>
-        <p class="modal-card__sub">持っている家具をタップしてお庭に置いたりしまったりできます</p>
-        ${
-          owned.length === 0
-            ? `<div class="empty-note">まだ家具を持っていません。<br/>ごほうびバーやショップで手に入れよう！</div>`
-            : `<div class="decorate-list">
-                ${owned
-                  .map((item) => {
-                    const placed = state.placedFurniture.includes(item.id);
-                    return `
-                      <button type="button" class="decorate-item${placed ? ' is-placed' : ''}" data-item="${item.id}">
-                        <span class="decorate-item__icon">${item.icon}</span>
-                        <span class="decorate-item__name">${item.name}</span>
-                        <span class="pill ${placed ? 'pill--accent' : ''}">${placed ? '設置中' : 'しまっている'}</span>
-                      </button>
-                    `;
-                  })
-                  .join('')}
-              </div>`
-        }
-        <div class="modal-actions">
-          ${
-            owned.length === 0
-              ? `<button type="button" class="btn btn--primary btn--full" id="go-shop-from-dec">🛍️ ショップを見る</button>`
-              : ''
-          }
-          <button type="button" class="btn btn--secondary btn--full" id="close-dec">とじる</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(backdrop);
-
-    backdrop.querySelectorAll('.decorate-item').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.item;
-        const isNowPlaced = gameState.toggleFurniturePlaced(id);
-        sound.playTap();
-        btn.classList.toggle('is-placed', isNowPlaced);
-        const pill = btn.querySelector('.pill');
-        pill.textContent = isNowPlaced ? '設置中' : 'しまっている';
-        pill.classList.toggle('pill--accent', isNowPlaced);
-        renderFurniture();
-      });
-    });
-
-    const shopBtn = backdrop.querySelector('#go-shop-from-dec');
-    if (shopBtn) {
-      shopBtn.addEventListener('click', () => {
-        sound.playTap();
-        backdrop.remove();
-        navigate('#/shop');
-      });
-    }
-
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) backdrop.remove();
-    });
-    backdrop.querySelector('#close-dec').addEventListener('click', () => {
-      sound.playTap();
-      backdrop.remove();
-    });
-  }
-
   function showRewardClaimedModal(result) {
     const { reward, note } = result;
     const isBird = reward.type === 'bird';
@@ -829,6 +986,19 @@ export function mountGardenView(container, ctx) {
   }
 
   function bindEvents() {
+    const vp = root.querySelector('#garden-viewport');
+    const world = root.querySelector('#garden-world');
+
+    // 横スクロールに連動して現在エリア名を更新
+    vp.addEventListener('scroll', updateZoneChipFromScroll, { passive: true });
+
+    // エリアチップをタップすると次のエリアへスムーズにジャンプ
+    root.querySelector('#btn-zone-jump').addEventListener('click', () => {
+      sound.playTap();
+      const nextIdx = (currentZoneIdx + 1) % GARDEN_ZONES.length;
+      scrollToZone(nextIdx);
+    });
+
     const soundBtn = root.querySelector('#g-btn-sound');
     if (soundBtn) {
       soundBtn.addEventListener('click', () => {
@@ -842,14 +1012,6 @@ export function mountGardenView(container, ctx) {
       settingsBtn.addEventListener('click', () => {
         sound.playTap();
         openSettings();
-      });
-    }
-
-    const areaBtn = root.querySelector('#btn-area-info');
-    if (areaBtn) {
-      areaBtn.addEventListener('click', () => {
-        sound.playTap();
-        showAreaModal();
       });
     }
 
@@ -874,17 +1036,52 @@ export function mountGardenView(container, ctx) {
     root.querySelector('#btn-feed').addEventListener('click', handleFeed);
     root.querySelector('#btn-decorate').addEventListener('click', () => {
       sound.playTap();
-      showDecorateModal();
+      setDecorateMode(true);
+    });
+    root.querySelector('#btn-decorate-done').addEventListener('click', () => {
+      sound.playTap();
+      setDecorateMode(false);
     });
     root.querySelector('#btn-go-games').addEventListener('click', () => {
       sound.playTap();
       navigate('#/games');
     });
 
-    // 背景の何もない場所をタップしたら鳥選択バーを閉じる
-    root.querySelector('#garden-stage').addEventListener('click', (e) => {
-      if (e.target.closest('.garden-hud-top, .garden-hud-bottom, .garden-bird')) return;
-      if (selectedBirdId) {
+    // 横スクロールと区別しつつ、地面タップで家具を自由配置！
+    let tapStart = null;
+    world.addEventListener('pointerdown', (e) => {
+      tapStart = { x: e.clientX, y: e.clientY };
+    });
+
+    world.addEventListener('pointerup', (e) => {
+      if (!tapStart) return;
+      const dist = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
+      tapStart = null;
+      if (dist > 12) return; // 横スクロールのドラッグは無視
+
+      if (isDecorating) {
+        if (e.target.closest('.garden-prop')) return;
+        if (!selectedFurnitureId) return;
+
+        const rect = world.getBoundingClientRect();
+        const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+        const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+
+        // 空や下部UIの上をタップしても地面エリア(44〜74%)にやさしく収める
+        const clampedY = Math.max(44, Math.min(74, yPct));
+        const clampedX = Math.max(3, Math.min(97, xPct));
+
+        if (gameState.placeFurnitureAt(selectedFurnitureId, clampedX, clampedY)) {
+          sound.playTap();
+          renderFurniture();
+          renderDecorateTray();
+          spawnGardenFx('✨', clampedX, clampedY - 6);
+        }
+        return;
+      }
+
+      // 通常モードで背景タップ → 選択中の鳥バーを閉じる
+      if (!e.target.closest('.garden-bird') && selectedBirdId) {
         selectedBirdId = null;
         const bar = root.querySelector('#garden-selected-bar');
         if (bar) bar.hidden = true;

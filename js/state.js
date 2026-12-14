@@ -26,6 +26,14 @@ function getTodayKey() {
   return `${y}-${m}-${d}`;
 }
 
+const DEFAULT_FURNITURE_POS = {
+  perch: { x: 8, y: 52 },
+  flowerbed: { x: 11, y: 69 },
+  birdbath: { x: 26, y: 55 },
+  birdhouse: { x: 17, y: 45 },
+  lantern: { x: 27, y: 69 },
+};
+
 function createInitialState() {
   const starter = BIRDS.find((b) => b.starter) || BIRDS[0];
   return {
@@ -36,6 +44,7 @@ function createInitialState() {
     repeatClaimedCount: 0,
     ownedFurniture: [],
     placedFurniture: [],
+    furniturePlacements: {}, // { [itemId]: { x: 0..100, y: 45..74 } }
     ownedAccessories: [],
     birds: {
       [starter.id]: {
@@ -64,14 +73,27 @@ class GameStateManager {
     if (!saved || typeof saved !== 'object') {
       return initial;
     }
-    return {
+    const merged = {
       ...initial,
       ...saved,
       birds: {
         ...initial.birds,
         ...(saved.birds || {}),
       },
+      furniturePlacements: {
+        ...(saved.furniturePlacements || {}),
+      },
     };
+    // 旧セーブデータの placedFurniture を自由座標へ自動マイグレーション
+    (merged.placedFurniture || []).forEach((id, idx) => {
+      if (!merged.furniturePlacements[id]) {
+        merged.furniturePlacements[id] = DEFAULT_FURNITURE_POS[id] || {
+          x: Math.min(28, 9 + idx * 5),
+          y: 56 + (idx % 2) * 10,
+        };
+      }
+    });
+    return merged;
   }
 
   save() {
@@ -302,25 +324,53 @@ class GameStateManager {
   grantFurniture(itemId, autoPlace = true) {
     if (!this.state.ownedFurniture.includes(itemId)) {
       this.state.ownedFurniture.push(itemId);
-      if (autoPlace && !this.state.placedFurniture.includes(itemId)) {
-        this.state.placedFurniture.push(itemId);
+      if (autoPlace) {
+        const defPos = DEFAULT_FURNITURE_POS[itemId] || { x: 16, y: 58 };
+        this.placeFurnitureAt(itemId, defPos.x, defPos.y);
+      } else {
+        this.save();
       }
-      this.save();
       return true;
     }
     return false;
   }
 
-  toggleFurniturePlaced(itemId) {
+  getFurniturePlacement(itemId) {
+    return this.state.furniturePlacements?.[itemId] || null;
+  }
+
+  placeFurnitureAt(itemId, xPercent, yPercent) {
     if (!this.state.ownedFurniture.includes(itemId)) return false;
+    const x = Math.max(3, Math.min(97, Math.round(xPercent * 10) / 10));
+    const y = Math.max(44, Math.min(74, Math.round(yPercent * 10) / 10));
+    if (!this.state.furniturePlacements) this.state.furniturePlacements = {};
+    this.state.furniturePlacements[itemId] = { x, y };
+    if (!this.state.placedFurniture.includes(itemId)) {
+      this.state.placedFurniture.push(itemId);
+    }
+    this.save();
+    return true;
+  }
+
+  removeFurniturePlacement(itemId) {
+    if (this.state.furniturePlacements) {
+      delete this.state.furniturePlacements[itemId];
+    }
     const idx = this.state.placedFurniture.indexOf(itemId);
     if (idx >= 0) {
       this.state.placedFurniture.splice(idx, 1);
-      this.save();
+    }
+    this.save();
+  }
+
+  toggleFurniturePlaced(itemId) {
+    if (!this.state.ownedFurniture.includes(itemId)) return false;
+    if (this.state.placedFurniture.includes(itemId)) {
+      this.removeFurniturePlacement(itemId);
       return false;
     } else {
-      this.state.placedFurniture.push(itemId);
-      this.save();
+      const defPos = DEFAULT_FURNITURE_POS[itemId] || { x: 16, y: 58 };
+      this.placeFurnitureAt(itemId, defPos.x, defPos.y);
       return true;
     }
   }
