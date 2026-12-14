@@ -15,6 +15,16 @@ export function escapeHtml(str) {
 
 // なかよし度♡1〜♡5に必要な経験値
 export const AFFECTION_THRESHOLDS = [0, 20, 50, 90, 140];
+export const DAILY_PET_LIMIT = 3;
+export const PET_AFFECTION_GAIN = 5;
+
+function getTodayKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function createInitialState() {
   const starter = BIRDS.find((b) => b.starter) || BIRDS[0];
@@ -166,12 +176,66 @@ class GameStateManager {
 
   addAffection(birdId, expGain) {
     const b = this.state.birds[birdId];
-    if (!b || !b.unlocked) return { leveledUp: false, level: 1 };
+    if (!b || !b.unlocked) return { leveledUp: false, level: 1, gained: 0 };
     const prevLevel = this.getAffectionLevel(birdId);
-    b.affectionExp = Math.min(AFFECTION_THRESHOLDS[4], (b.affectionExp || 0) + expGain);
+    const prevExp = b.affectionExp || 0;
+    b.affectionExp = Math.min(AFFECTION_THRESHOLDS[4], prevExp + expGain);
     this.save();
     const nextLevel = this.getAffectionLevel(birdId);
-    return { leveledUp: nextLevel > prevLevel, level: nextLevel };
+    return {
+      leveledUp: nextLevel > prevLevel,
+      level: nextLevel,
+      gained: b.affectionExp - prevExp,
+    };
+  }
+
+  getDailyPetInfo(birdId) {
+    const b = this.state.birds[birdId];
+    const today = getTodayKey();
+    if (!b || b.lastPetDate !== today) {
+      return { count: 0, limit: DAILY_PET_LIMIT, remaining: DAILY_PET_LIMIT };
+    }
+    const count = b.dailyPetCount || 0;
+    return {
+      count,
+      limit: DAILY_PET_LIMIT,
+      remaining: Math.max(0, DAILY_PET_LIMIT - count),
+    };
+  }
+
+  /**
+   * なでなで（1羽につき1日 DAILY_PET_LIMIT 回まで好感度アップ）
+   */
+  petBird(birdId) {
+    const b = this.state.birds[birdId];
+    if (!b || !b.unlocked) {
+      return { gained: false, leveledUp: false, level: 1, count: 0, limit: DAILY_PET_LIMIT };
+    }
+    const today = getTodayKey();
+    if (b.lastPetDate !== today) {
+      b.lastPetDate = today;
+      b.dailyPetCount = 0;
+    }
+
+    if ((b.dailyPetCount || 0) >= DAILY_PET_LIMIT) {
+      return {
+        gained: false,
+        leveledUp: false,
+        level: this.getAffectionLevel(birdId),
+        count: b.dailyPetCount,
+        limit: DAILY_PET_LIMIT,
+      };
+    }
+
+    b.dailyPetCount = (b.dailyPetCount || 0) + 1;
+    const res = this.addAffection(birdId, PET_AFFECTION_GAIN);
+    return {
+      gained: true,
+      leveledUp: res.leveledUp,
+      level: res.level,
+      count: b.dailyPetCount,
+      limit: DAILY_PET_LIMIT,
+    };
   }
 
   feedGardenBirds(birdIds) {
@@ -179,7 +243,7 @@ class GameStateManager {
     this.state.food -= 1;
     const levelUps = [];
     for (const id of birdIds) {
-      const res = this.addAffection(id, 12);
+      const res = this.addAffection(id, 10);
       if (res.leveledUp) {
         levelUps.push({ birdId: id, level: res.level });
       }

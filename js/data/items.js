@@ -44,7 +44,7 @@ export const FURNITURE_ITEMS = [
     icon: '⛲',
     cost: 220,
     slot: 'right',
-    description: 'キラキラの水が揺れる、水浴び大好きな鳥たちの憩いの場。',
+    description: 'お庭に置いておくと、たまに鳥がパタパタ水浴びをしに来ます。',
   },
   {
     id: 'birdhouse',

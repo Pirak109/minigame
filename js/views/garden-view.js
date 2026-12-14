@@ -7,7 +7,7 @@ import { escapeHtml } from '../state.js';
 const MAX_GARDEN_BIRDS = 7;
 
 export function mountGardenView(container, ctx) {
-  const { gameState, sound, showToast, navigate, openBirdDetail } = ctx;
+  const { gameState, sound, showToast, navigate, toggleSound, openBirdDetail } = ctx;
 
   let activeAreaId = AREAS[0].id;
   let behaviorTimer = null;
@@ -48,7 +48,7 @@ export function mountGardenView(container, ctx) {
   }
 
   const root = document.createElement('div');
-  root.className = 'garden-root';
+  root.className = 'garden-fullscreen';
   container.appendChild(root);
 
   function pickVisitingBirds() {
@@ -119,17 +119,16 @@ export function mountGardenView(container, ctx) {
 
     const fromLeft = targetX >= 50;
     const startX = fromLeft ? -10 : 110;
-    const startY = 10 + Math.random() * 14;
+    const startY = 16 + Math.random() * 12;
     const flyFacing = fromLeft ? 1 : -1;
 
     clearActorAnims(actor);
     actor.busyUntil = Date.now() + delayMs + 1400;
 
-    // 最初は画面外の空に配置（transitionなしで即移動）
     actor.el.classList.add('is-instant', 'is-flying');
     actor.el.style.left = `${startX}%`;
     actor.el.style.top = `${startY}%`;
-    actor.el.style.zIndex = '90';
+    actor.el.style.zIndex = '75';
     setActorPose(actor, 'side-flap', flyFacing);
 
     const startT = setTimeout(() => {
@@ -158,8 +157,9 @@ export function mountGardenView(container, ctx) {
     const actor = birdActors.get(birdId);
     if (!actor) return;
 
-    const clampedX = Math.max(13, Math.min(87, nextX));
-    const clampedY = Math.max(48, Math.min(82, nextY));
+    // 下部HUDと上部HUDを避けて芝生エリア（46%〜74%）でのびのび移動
+    const clampedX = Math.max(14, Math.min(86, nextX));
+    const clampedY = Math.max(46, Math.min(74, nextY));
     const moveFacing = clampedX >= actor.x ? 1 : -1;
 
     actor.x = clampedX;
@@ -187,76 +187,7 @@ export function mountGardenView(container, ctx) {
   }
 
   /**
-   * 9ポーズを使ったのんびり仕草（おもち・スサー・片羽つつき・後ろ姿・パタパタ水浴び・散歩）
-   */
-  function runIdleAction(birdId) {
-    const actor = birdActors.get(birdId);
-    if (!actor || Date.now() < actor.busyUntil) return;
-
-    const hasBathFurniture = (gameState.get().placedFurniture || []).includes('birdbath');
-    const roll = Math.random();
-
-    if (roll < 0.28) {
-      // お散歩
-      const nx = actor.x + (Math.random() * 32 - 16);
-      const ny = actor.y + (Math.random() * 14 - 7);
-      moveBird(birdId, nx, ny);
-    } else if (roll < 0.46) {
-      // 餅文鳥（正面もち）
-      clearActorAnims(actor);
-      actor.busyUntil = Date.now() + 3400;
-      actor.el.classList.add('is-mochi');
-      setActorPose(actor, 'front-mochi', 1);
-      spawnGardenFx('♪', actor.x, actor.y - 16);
-      const t = setTimeout(() => {
-        actor.el.classList.remove('is-mochi');
-        setActorPose(actor, 'front-idle', 1);
-      }, 3200);
-      actor.animTimers.push(t);
-    } else if (roll < 0.62) {
-      // スサー！（片翼＆片足ストレッチ）
-      clearActorAnims(actor);
-      actor.busyUntil = Date.now() + 2600;
-      actor.el.classList.remove('is-mochi');
-      setActorPose(actor, 'front-stretch', Math.random() > 0.5 ? 1 : -1);
-      const t = setTimeout(() => {
-        setActorPose(actor, 'front-idle', 1);
-      }, 2400);
-      actor.animTimers.push(t);
-    } else if (roll < 0.78) {
-      // 片羽つつき（羽繕い）
-      clearActorAnims(actor);
-      actor.busyUntil = Date.now() + 2600;
-      actor.el.classList.remove('is-mochi');
-      setActorPose(actor, 'front-preen', Math.random() > 0.5 ? 1 : -1);
-      const t = setTimeout(() => {
-        setActorPose(actor, 'front-idle', 1);
-      }, 2400);
-      actor.animTimers.push(t);
-    } else if (roll < 0.90) {
-      // 後ろ姿でキョロキョロ
-      clearActorAnims(actor);
-      actor.busyUntil = Date.now() + 2400;
-      actor.el.classList.remove('is-mochi');
-      setActorPose(actor, 'back-idle', 1);
-      const t = setTimeout(() => {
-        setActorPose(actor, 'front-idle', 1);
-      }, 2200);
-      actor.animTimers.push(t);
-    } else if (hasBathFurniture) {
-      // 水浴び場が置いてあるときは勝手に水浴びもする！
-      playBathForBird(birdId, 80, 62);
-    } else {
-      // 正面でおすまし
-      clearActorAnims(actor);
-      actor.busyUntil = Date.now() + 1800;
-      actor.el.classList.remove('is-mochi');
-      setActorPose(actor, 'front-idle', 1);
-    }
-  }
-
-  /**
-   * 1羽のパタパタ水浴び → 終わったら自動で羽繕い（片羽つつき）！
+   * すずめ水浴び場が設置されているときだけ、たまに発生するパタパタ水浴び → 羽繕い
    */
   function playBathForBird(birdId, targetX, targetY) {
     const actor = birdActors.get(birdId);
@@ -266,27 +197,98 @@ export function mountGardenView(container, ctx) {
     moveBird(birdId, targetX, targetY, () => {
       setActorPose(actor, 'front-flap', 1);
       playAlternatingPose(actor, 'front-idle', 'front-flap', 115, 2200, () => {
-        // 水浴びのあとは片羽つつきで羽繕い！
         setActorPose(actor, 'front-preen', 1);
-        spawnGardenFx('✨', actor.x, actor.y - 16);
+        spawnGardenFx('✨', actor.x, actor.y - 10);
         const t = setTimeout(() => {
           setActorPose(actor, 'front-idle', 1);
         }, 1800);
         actor.animTimers.push(t);
       });
 
-      // 水しぶきエフェクト
       for (let s = 0; s < 4; s++) {
         const st = setTimeout(() => {
           spawnGardenFx(
             s % 2 === 0 ? '💦' : '💧',
-            actor.x + (Math.random() * 16 - 8),
-            actor.y - 12 - Math.random() * 8
+            actor.x + (Math.random() * 14 - 7),
+            actor.y - 8 - Math.random() * 6
           );
         }, s * 460);
         actor.animTimers.push(st);
       }
     });
+  }
+
+  /**
+   * 9ポーズを使ったのんびり仕草
+   * ※水浴びは「すずめ水浴び場」を設置しているときのみ低確率（約14%）で発生
+   */
+  function runIdleAction(birdId) {
+    const actor = birdActors.get(birdId);
+    if (!actor || Date.now() < actor.busyUntil) return;
+
+    const hasBathFurniture = (gameState.get().placedFurniture || []).includes('birdbath');
+    const roll = Math.random();
+
+    if (hasBathFurniture && roll < 0.14) {
+      // 水浴び場付近（rightスロット）へ行って水浴び！
+      playBathForBird(birdId, 80, 56);
+      return;
+    }
+
+    if (roll < 0.36) {
+      // お散歩
+      const nx = actor.x + (Math.random() * 34 - 17);
+      const ny = actor.y + (Math.random() * 16 - 8);
+      moveBird(birdId, nx, ny);
+    } else if (roll < 0.54) {
+      // 餅文鳥（正面もち）
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 3400;
+      actor.el.classList.add('is-mochi');
+      setActorPose(actor, 'front-mochi', 1);
+      spawnGardenFx('♪', actor.x, actor.y - 10);
+      const t = setTimeout(() => {
+        actor.el.classList.remove('is-mochi');
+        setActorPose(actor, 'front-idle', 1);
+      }, 3200);
+      actor.animTimers.push(t);
+    } else if (roll < 0.70) {
+      // スサー！（片翼＆片足ストレッチ）
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 2600;
+      actor.el.classList.remove('is-mochi');
+      setActorPose(actor, 'front-stretch', Math.random() > 0.5 ? 1 : -1);
+      const t = setTimeout(() => {
+        setActorPose(actor, 'front-idle', 1);
+      }, 2400);
+      actor.animTimers.push(t);
+    } else if (roll < 0.85) {
+      // 片羽つつき（羽繕い）
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 2600;
+      actor.el.classList.remove('is-mochi');
+      setActorPose(actor, 'front-preen', Math.random() > 0.5 ? 1 : -1);
+      const t = setTimeout(() => {
+        setActorPose(actor, 'front-idle', 1);
+      }, 2400);
+      actor.animTimers.push(t);
+    } else if (roll < 0.94) {
+      // 後ろ姿
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 2400;
+      actor.el.classList.remove('is-mochi');
+      setActorPose(actor, 'back-idle', 1);
+      const t = setTimeout(() => {
+        setActorPose(actor, 'front-idle', 1);
+      }, 2200);
+      actor.animTimers.push(t);
+    } else {
+      // 正面でおすまし
+      clearActorAnims(actor);
+      actor.busyUntil = Date.now() + 1800;
+      actor.el.classList.remove('is-mochi');
+      setActorPose(actor, 'front-idle', 1);
+    }
   }
 
   function renderAll(withFlyIn = true) {
@@ -304,93 +306,28 @@ export function mountGardenView(container, ctx) {
       selectedBirdId = null;
     }
 
-    const nextBirdNote =
+    const nextBirdText =
       nextBirdMs && nextBirdMs.id !== nextMs.reward.id
-        ? `<div class="reward-card__sub">次の新しい鳥（${nextBirdMs.label.replace('新しい鳥', '')}）まで あと ${Math.max(0, nextBirdMs.points - state.totalPoints).toLocaleString()}pt</div>`
+        ? `次の鳥まであと ${Math.max(0, nextBirdMs.points - state.totalPoints).toLocaleString()}pt`
         : '';
 
     root.innerHTML = `
-      <!-- ステータスバー -->
-      <div class="garden-stats">
-        <div class="stat-chip">
-          <span class="stat-chip__icon">✨</span>
-          <span class="stat-chip__val" id="g-points">${state.points.toLocaleString()}</span>
-          <span class="stat-chip__unit">pt</span>
-        </div>
-        <div class="stat-chip">
-          <span class="stat-chip__icon">🌾</span>
-          <span class="stat-chip__val" id="g-food">${state.food}</span>
-          <span class="stat-chip__unit">ごはん</span>
-        </div>
-        <div class="stat-chip">
-          <span class="stat-chip__icon">🐦</span>
-          <span class="stat-chip__val">${unlockedCount}/${BIRDS.length}</span>
-          <span class="stat-chip__unit">羽</span>
-        </div>
-      </div>
-
-      <!-- 共通ごほうびバー -->
-      <section class="reward-card${claimable.length > 0 ? ' reward-card--ready' : ''}">
-        <div class="reward-card__top">
-          <div class="reward-card__info">
-            <div class="reward-card__eyebrow">
-              ${claimable.length > 0 ? `🎉 ごほうびが ${claimable.length}件 届いています！` : '次のマイルストーンごほうび'}
-            </div>
-            <div class="reward-card__title">
-              <span>${nextMs.reward.icon}</span>
-              <span>${nextMs.reward.label}</span>
-            </div>
-          </div>
-          ${
-            claimable.length > 0
-              ? `<button type="button" class="btn btn--primary reward-card__claim" id="btn-claim-reward">🎁 受け取る</button>`
-              : `<button type="button" class="reward-card__list-btn" id="btn-reward-list">一覧 ›</button>`
-          }
-        </div>
-        <div class="progress-bar">
-          <div class="progress-bar__fill" style="width:${nextMs.percent}%"></div>
-        </div>
-        <div class="reward-card__foot">
-          <span>累計 ${state.totalPoints.toLocaleString()}pt</span>
-          <span>${nextMs.ready ? '受け取りOK！' : `あと ${nextMs.remaining.toLocaleString()}pt`}</span>
-        </div>
-        ${nextBirdNote}
-      </section>
-
-      <!-- エリア切替 -->
-      <div class="area-bar">
-        ${AREAS.map(
-          (area) => `
-          <button
-            type="button"
-            class="area-pill${area.id === activeAreaId ? ' is-active' : ''}${!area.unlocked ? ' is-locked' : ''}"
-            data-area="${area.id}"
-            ${!area.unlocked ? 'disabled' : ''}
-          >
-            ${area.unlocked ? '🌿' : '🔒'} ${area.name}
-          </button>
-        `
-        ).join('')}
-      </div>
-
-      <!-- お庭キャンバス -->
-      <section class="garden-stage garden-bg--home" id="garden-stage">
+      <!-- 全画面の箱庭ステージ -->
+      <section class="garden-stage garden-stage--full garden-bg--home" id="garden-stage">
         <div class="garden-sky">
           <div class="garden-sun"></div>
           <div class="garden-cloud garden-cloud--1"></div>
           <div class="garden-cloud garden-cloud--2"></div>
         </div>
+        <div class="garden-hills"></div>
         <div class="garden-fence"></div>
         <div class="garden-ground"></div>
 
         <!-- 家具レイヤー -->
         <div class="garden-furniture-layer" id="garden-furniture-layer"></div>
 
-        <!-- ごはんボウル / 水浴び皿 -->
+        <!-- ごはんボウル -->
         <div class="garden-food-bowl" id="garden-food-bowl" hidden>🌾</div>
-        <div class="garden-bath-dish" id="garden-bath-dish" hidden>
-          <span class="garden-bath-dish__water"></span>
-        </div>
 
         <!-- 鳥レイヤー -->
         <div class="garden-birds-layer" id="garden-birds-layer"></div>
@@ -398,29 +335,80 @@ export function mountGardenView(container, ctx) {
         <!-- エフェクト層 -->
         <div class="garden-fx-layer" id="garden-fx-layer"></div>
 
-        <button type="button" class="garden-fly-btn" id="btn-replay-fly" title="飛来アニメを見る">🪽 呼び寄せ</button>
-        <div class="garden-stage__hint">鳥をタップしてなでてみよう 💛</div>
+        <!-- 上部オーバーレイHUD（ソシャゲ風） -->
+        <div class="garden-hud-top">
+          <div class="garden-top-row">
+            <div class="garden-top-pills">
+              <button type="button" class="hud-pill hud-pill--area" id="btn-area-info">
+                🌿 ${AREAS.find((a) => a.id === activeAreaId)?.name || 'お庭'}
+              </button>
+              <div class="hud-pill">
+                <span>✨</span><strong id="g-points">${state.points.toLocaleString()}</strong>
+              </div>
+              <div class="hud-pill">
+                <span>🐦</span><strong>${unlockedCount}/${BIRDS.length}</strong>
+              </div>
+            </div>
+            <button type="button" class="hud-circle-btn" id="g-btn-sound" aria-label="効果音切替">
+              ${sound.enabled ? '🔊' : '🔇'}
+            </button>
+          </div>
+
+          <!-- コンパクトな共通ごほうびバー -->
+          <div class="hud-milestone${claimable.length > 0 ? ' is-ready' : ''}">
+            <div class="hud-milestone__main">
+              <div class="hud-milestone__top">
+                <span class="hud-milestone__label">
+                  ${claimable.length > 0 ? `🎁 ごほうび ${claimable.length}件 到着！` : `${nextMs.reward.icon} ${nextMs.reward.label}`}
+                </span>
+                <span class="hud-milestone__remain">
+                  ${nextMs.ready ? '受取OK' : `あと ${nextMs.remaining.toLocaleString()}pt`}
+                </span>
+              </div>
+              <div class="progress-bar progress-bar--sm">
+                <div class="progress-bar__fill" style="width:${nextMs.percent}%"></div>
+              </div>
+              ${
+                nextBirdText
+                  ? `<div class="hud-milestone__sub">累計 ${state.totalPoints.toLocaleString()}pt ・ ${nextBirdText}</div>`
+                  : `<div class="hud-milestone__sub">累計 ${state.totalPoints.toLocaleString()}pt</div>`
+              }
+            </div>
+            ${
+              claimable.length > 0
+                ? `<button type="button" class="btn btn--primary hud-milestone__claim" id="btn-claim-reward">受け取る</button>`
+                : `<button type="button" class="hud-milestone__list" id="btn-reward-list">一覧</button>`
+            }
+          </div>
+        </div>
+
+        <!-- 下部オーバーレイHUD（ソシャゲ風フローティングボタン） -->
+        <div class="garden-hud-bottom">
+          <div class="garden-selected-bar" id="garden-selected-bar" hidden></div>
+
+          <div class="hud-dock">
+            <div class="hud-dock__left">
+              <button type="button" class="hud-fab" id="btn-feed">
+                <span class="hud-fab__badge" id="g-food">${state.food}</span>
+                <span class="hud-fab__icon">🌾</span>
+                <span class="hud-fab__label">ごはん</span>
+              </button>
+              <button type="button" class="hud-fab" id="btn-decorate">
+                <span class="hud-fab__icon">🪴</span>
+                <span class="hud-fab__label">模様替え</span>
+              </button>
+            </div>
+
+            <button type="button" class="hud-play-btn" id="btn-go-games">
+              <span class="hud-play-btn__icon">🎮</span>
+              <span class="hud-play-btn__text">
+                <strong>あそぶ</strong>
+                <small>ミニゲーム</small>
+              </span>
+            </button>
+          </div>
+        </div>
       </section>
-
-      <!-- タップした鳥のミニ情報バー -->
-      <div class="garden-selected-bar" id="garden-selected-bar" hidden></div>
-
-      <!-- お庭アクションボタン -->
-      <div class="garden-actions garden-actions--3">
-        <button type="button" class="btn btn--secondary garden-action-btn" id="btn-feed">
-          🌾 ごはん (${state.food})
-        </button>
-        <button type="button" class="btn btn--secondary garden-action-btn" id="btn-bath">
-          💦 水浴び
-        </button>
-        <button type="button" class="btn btn--secondary garden-action-btn" id="btn-decorate">
-          🪴 模様替え
-        </button>
-      </div>
-
-      <button type="button" class="btn btn--primary btn--full garden-play-cta" id="btn-go-games">
-        🎮 ミニゲームであそぶ（ポイントを貯める）
-      </button>
     `;
 
     renderFurniture();
@@ -455,9 +443,9 @@ export function mountGardenView(container, ctx) {
       const bState = gameState.getBirdState(birdId);
       if (!def || !bState) return;
 
-      const spreadX = count === 1 ? 50 : 18 + (64 / (count - 1)) * idx;
+      const spreadX = count === 1 ? 50 : 20 + (60 / (count - 1)) * idx;
       const x = Math.max(16, Math.min(84, spreadX + (Math.random() * 8 - 4)));
-      const y = 56 + (idx % 2) * 16 + (Math.random() * 6 - 3);
+      const y = 52 + (idx % 2) * 14 + (Math.random() * 6 - 3);
 
       const actorEl = document.createElement('button');
       actorEl.type = 'button';
@@ -476,7 +464,7 @@ export function mountGardenView(container, ctx) {
           ${renderBirdVisual(def, {
             variantId: bState.activeVariant,
             accessoryId: bState.accessoryId,
-            size: 76,
+            size: 84,
             pose: 'front-idle',
           })}
           ${level >= 5 ? '<span class="garden-bird__sparkle" aria-hidden="true">✨</span>' : ''}
@@ -484,7 +472,10 @@ export function mountGardenView(container, ctx) {
         <span class="garden-bird__shadow"></span>
       `;
 
-      actorEl.addEventListener('click', () => handleBirdTap(birdId));
+      actorEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleBirdTap(birdId);
+      });
 
       layer.appendChild(actorEl);
       const actor = {
@@ -513,6 +504,7 @@ export function mountGardenView(container, ctx) {
       return;
     }
     const level = gameState.getAffectionLevel(birdId);
+    const petInfo = gameState.getDailyPetInfo(birdId);
     const displayName = bState.nickname
       ? `${escapeHtml(bState.nickname)}（${def.name}）`
       : def.name;
@@ -520,16 +512,30 @@ export function mountGardenView(container, ctx) {
     bar.hidden = false;
     bar.innerHTML = `
       <div class="garden-selected-bar__info">
-        <strong>${displayName}</strong>
-        <span class="hearts">${'♥'.repeat(level)}${'♡'.repeat(5 - level)}</span>
+        <div>
+          <div class="garden-selected-bar__name">
+            <strong>${displayName}</strong>
+            <span class="hearts">${'♥'.repeat(level)}${'♡'.repeat(5 - level)}</span>
+          </div>
+          <div class="garden-selected-bar__sub">
+            今日のなでなで好感度：${petInfo.count}/${petInfo.limit}回${petInfo.remaining === 0 ? '（また明日♪）' : ''}
+          </div>
+        </div>
       </div>
-      <button type="button" class="pill pill--accent garden-selected-bar__btn" id="btn-open-bird-detail">
-        ポーズ・着せ替え ›
-      </button>
+      <div class="garden-selected-bar__actions">
+        <button type="button" class="pill pill--accent garden-selected-bar__btn" id="btn-open-bird-detail">
+          詳細 ›
+        </button>
+        <button type="button" class="garden-selected-bar__close" id="btn-close-selected" aria-label="閉じる">✕</button>
+      </div>
     `;
     bar.querySelector('#btn-open-bird-detail').addEventListener('click', () => {
       sound.playTap();
       openBirdDetail(birdId, () => renderAll(false));
+    });
+    bar.querySelector('#btn-close-selected').addEventListener('click', () => {
+      selectedBirdId = null;
+      bar.hidden = true;
     });
   }
 
@@ -544,17 +550,25 @@ export function mountGardenView(container, ctx) {
     void actor.el.offsetWidth;
     actor.el.classList.add('is-happy');
 
-    // タップすると正面羽広げパタパタで喜ぶ！
     actor.busyUntil = Date.now() + 950;
     playAlternatingPose(actor, 'front-idle', 'front-flap', 120, 720, () => {
       setActorPose(actor, 'front-idle', 1);
     });
 
-    const res = gameState.addAffection(birdId, 4);
-    spawnGardenFx(res.leveledUp ? `♡${res.level} UP!` : '💛', actor.x, actor.y - 16);
-    if (res.leveledUp) {
-      sound.playReward();
-      showToast(`${def.name}のなかよし度が ♡${res.level} になりました！`);
+    // 1日3回まで好感度アップ。4回目以降も可愛く反応は続ける！
+    const res = gameState.petBird(birdId);
+    if (res.gained) {
+      spawnGardenFx(
+        res.leveledUp ? `♡${res.level} UP!` : `💛 +♡`,
+        actor.x,
+        actor.y - 10
+      );
+      if (res.leveledUp) {
+        sound.playReward();
+        showToast(`${def.name}のなかよし度が ♡${res.level} になりました！`);
+      }
+    } else {
+      spawnGardenFx('♪', actor.x, actor.y - 10);
     }
 
     selectedBirdId = birdId;
@@ -575,8 +589,6 @@ export function mountGardenView(container, ctx) {
     sound.playReward();
 
     const bowl = root.querySelector('#garden-food-bowl');
-    const bathDish = root.querySelector('#garden-bath-dish');
-    if (bathDish) bathDish.hidden = true;
     if (bowl) {
       bowl.hidden = false;
       bowl.classList.remove('is-active');
@@ -590,14 +602,14 @@ export function mountGardenView(container, ctx) {
     let i = 0;
     const total = Math.max(1, birdActors.size);
     birdActors.forEach((actor, birdId) => {
-      const tx = total === 1 ? 37 : 50 + (i % 2 === 0 ? -15 : 15) + (i * 3 - 4);
-      const ty = 67 + ((i % 3) - 1) * 6;
-      const eatFacing = tx <= 50 ? 1 : -1; // ごはんボウル（中央50%）の方向を向く
+      const tx = total === 1 ? 38 : 50 + (i % 2 === 0 ? -15 : 15) + (i * 3 - 4);
+      const ty = 60 + ((i % 3) - 1) * 5;
+      const eatFacing = tx <= 50 ? 1 : -1;
 
       actor.busyUntil = Date.now() + 3800;
       moveBird(birdId, tx, ty, () => {
         setActorPose(actor, 'side-eat', eatFacing);
-        spawnGardenFx('😋', actor.x, actor.y - 16);
+        spawnGardenFx('😋', actor.x, actor.y - 10);
         playAlternatingPose(actor, 'side-idle', 'side-eat', 260, 2100, () => {
           setActorPose(actor, 'front-idle', 1);
         });
@@ -607,11 +619,9 @@ export function mountGardenView(container, ctx) {
 
     const foodEl = root.querySelector('#g-food');
     const pointsEl = root.querySelector('#g-points');
-    const feedBtn = root.querySelector('#btn-feed');
     const updated = gameState.get();
     if (foodEl) foodEl.textContent = String(updated.food);
     if (pointsEl) pointsEl.textContent = updated.points.toLocaleString();
-    if (feedBtn) feedBtn.textContent = `🌾 ごはん (${updated.food})`;
 
     if (result.levelUps.length > 0) {
       const names = result.levelUps
@@ -627,50 +637,48 @@ export function mountGardenView(container, ctx) {
     }
   }
 
-  function handleBath() {
-    if (visitingIds.length === 0) return;
-    sound.playTap();
-
-    const bowl = root.querySelector('#garden-food-bowl');
-    const bathDish = root.querySelector('#garden-bath-dish');
-    if (bowl) bowl.hidden = true;
-    if (bathDish) {
-      bathDish.hidden = false;
-      bathDish.classList.remove('is-active');
-      void bathDish.offsetWidth;
-      bathDish.classList.add('is-active');
-      addTimeout(() => {
-        if (bathDish) bathDish.hidden = true;
-      }, 3900);
-    }
-
-    let i = 0;
-    const total = Math.max(1, visitingIds.length);
-    visitingIds.forEach((birdId) => {
-      const tx = total === 1 ? 50 : 40 + (20 / (total - 1)) * i;
-      const ty = 66 + (i % 2 === 0 ? -3 : 4);
-      playBathForBird(birdId, tx, ty);
-      i++;
-    });
-
-    showToast('パタパタ水浴びタイム！終わったあとは羽繕いするよ💦', 2200);
-  }
-
-  function handleReplayFlyIn() {
-    sound.playTap();
-    let idx = 0;
-    birdActors.forEach((actor, birdId) => {
-      flyInBird(birdId, actor.x, actor.y, idx * 220);
-      idx++;
-    });
-  }
-
   function startBehaviors() {
     behaviorTimer = setInterval(() => {
       if (visitingIds.length === 0) return;
       const pick = visitingIds[Math.floor(Math.random() * visitingIds.length)];
       runIdleAction(pick);
     }, 2400);
+  }
+
+  function showAreaModal() {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <h2 class="modal-card__title">🗺️ エリアせんたく</h2>
+        <p class="modal-card__sub">ゆくゆくは世界中の鳥がいるいろんなエリアへ出かけられます</p>
+        <div class="decorate-list">
+          ${AREAS.map(
+            (a) => `
+            <div class="decorate-item${a.id === activeAreaId ? ' is-placed' : ''}">
+              <span class="decorate-item__icon">${a.unlocked ? '🌿' : '🔒'}</span>
+              <div style="flex:1;text-align:left;">
+                <div class="decorate-item__name">${a.name}</div>
+                <div style="font-size:0.72rem;color:var(--text-muted);">${a.subtitle}</div>
+              </div>
+              <span class="pill ${a.id === activeAreaId ? 'pill--accent' : ''}">${a.unlocked ? 'いまここ' : '準備中'}</span>
+            </div>
+          `
+          ).join('')}
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn--secondary btn--full" id="close-area">とじる</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    });
+    backdrop.querySelector('#close-area').addEventListener('click', () => {
+      sound.playTap();
+      backdrop.remove();
+    });
   }
 
   function showRewardListModal() {
@@ -816,6 +824,22 @@ export function mountGardenView(container, ctx) {
   }
 
   function bindEvents() {
+    const soundBtn = root.querySelector('#g-btn-sound');
+    if (soundBtn) {
+      soundBtn.addEventListener('click', () => {
+        const enabled = toggleSound();
+        soundBtn.textContent = enabled ? '🔊' : '🔇';
+      });
+    }
+
+    const areaBtn = root.querySelector('#btn-area-info');
+    if (areaBtn) {
+      areaBtn.addEventListener('click', () => {
+        sound.playTap();
+        showAreaModal();
+      });
+    }
+
     const claimBtn = root.querySelector('#btn-claim-reward');
     if (claimBtn) {
       claimBtn.addEventListener('click', () => {
@@ -835,8 +859,6 @@ export function mountGardenView(container, ctx) {
     }
 
     root.querySelector('#btn-feed').addEventListener('click', handleFeed);
-    root.querySelector('#btn-bath').addEventListener('click', handleBath);
-    root.querySelector('#btn-replay-fly').addEventListener('click', handleReplayFlyIn);
     root.querySelector('#btn-decorate').addEventListener('click', () => {
       sound.playTap();
       showDecorateModal();
@@ -844,6 +866,16 @@ export function mountGardenView(container, ctx) {
     root.querySelector('#btn-go-games').addEventListener('click', () => {
       sound.playTap();
       navigate('#/games');
+    });
+
+    // 背景の何もない場所をタップしたら鳥選択バーを閉じる
+    root.querySelector('#garden-stage').addEventListener('click', (e) => {
+      if (e.target.closest('.garden-hud-top, .garden-hud-bottom, .garden-bird')) return;
+      if (selectedBirdId) {
+        selectedBirdId = null;
+        const bar = root.querySelector('#garden-selected-bar');
+        if (bar) bar.hidden = true;
+      }
     });
   }
 

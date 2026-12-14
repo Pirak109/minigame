@@ -9,6 +9,7 @@ import { mountShopView } from './views/shop-view.js';
 import { openBirdDetailModal } from './views/bird-detail-modal.js';
 
 const shellEl = document.getElementById('app-shell');
+const topBarEl = document.querySelector('.top-bar');
 const mainEl = document.getElementById('main-content');
 const titleEl = document.getElementById('top-title');
 const backBtn = document.getElementById('btn-back');
@@ -46,9 +47,13 @@ function updateRewardDot() {
   gardenDot.hidden = gameState.getClaimableRewards().length === 0;
 }
 
-function setNavState(activeRoute, showNav) {
+function setNavState(activeRoute, showNav, isFullGarden = false) {
   bottomNav.hidden = !showNav;
   shellEl.classList.toggle('app-shell--with-nav', showNav);
+  shellEl.classList.toggle('app-shell--garden-full', isFullGarden);
+  if (topBarEl) {
+    topBarEl.hidden = isFullGarden;
+  }
   navTabs.forEach((tab) => {
     const isActive = tab.dataset.route === activeRoute;
     tab.classList.toggle('is-active', isActive);
@@ -79,6 +84,12 @@ function createViewContext() {
     sound,
     showToast,
     navigate,
+    toggleSound: () => {
+      const enabled = sound.toggle();
+      updateSoundButton();
+      showToast(enabled ? '効果音：オン' : '効果音：オフ', 1200);
+      return enabled;
+    },
     openBirdDetail: (birdId, onChanged) =>
       openBirdDetailModal(birdId, { gameState, sound, showToast }, onChanged),
   };
@@ -128,19 +139,19 @@ function handleRoute() {
 
   if (hash === '#/games') {
     titleEl.textContent = 'ミニゲーム集';
-    setNavState('#/games', true);
+    setNavState('#/games', true, false);
     currentCleanup = mountGamesView(mainEl, ctx);
   } else if (hash === '#/birds') {
     titleEl.textContent = 'バード図鑑';
-    setNavState('#/birds', true);
+    setNavState('#/birds', true, false);
     currentCleanup = mountBirdsView(mainEl, ctx);
   } else if (hash === '#/shop') {
     titleEl.textContent = 'お庭ショップ';
-    setNavState('#/shop', true);
+    setNavState('#/shop', true, false);
     currentCleanup = mountShopView(mainEl, ctx);
   } else {
     titleEl.textContent = 'ひだまりバードガーデン';
-    setNavState('#/', true);
+    setNavState('#/', true, true);
     currentCleanup = mountGardenView(mainEl, ctx);
   }
 
