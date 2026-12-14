@@ -488,6 +488,13 @@
   min-width: 0;
 }
 
+.garden-top-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .hud-pill {
   pointer-events: auto;
   display: inline-flex;
@@ -1345,6 +1352,67 @@
 .reward-icon-showcase {
   font-size: 3.4rem;
   margin: 12px 0;
+}
+
+/* ============================================================
+   設定・機種変更モーダル
+   ============================================================ */
+.settings-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-box__title {
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+.settings-box__desc {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.settings-details {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 10px;
+  font-size: 0.78rem;
+}
+
+.settings-details summary {
+  cursor: pointer;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.settings-details__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.settings-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-subtle);
+  font-family: monospace;
+  font-size: 0.72rem;
+  resize: vertical;
 }
 
 /* ============================================================

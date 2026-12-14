@@ -35,7 +35,12 @@ export function mountGamesView(container, ctx) {
     let extraPill = '';
     if (game.id === 'match3') {
       const stage = state.match3Stage || 1;
-      const bestTime = storage.getHighScore('match3', 'timed');
+      const bestTime = Math.max(
+        storage.getHighScore('match3', 'timed:easy'),
+        storage.getHighScore('match3', 'timed:normal'),
+        storage.getHighScore('match3', 'timed:hard'),
+        storage.getHighScore('match3', 'timed')
+      );
       extraPill = `<span class="pill pill--accent">🗺️ Stage ${stage}</span>`;
       if (bestTime > 0) {
         extraPill += `<span class="pill">⏱️ ${bestTime.toLocaleString()}</span>`;

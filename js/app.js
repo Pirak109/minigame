@@ -7,6 +7,7 @@ import { mountGamesView } from './views/games-view.js';
 import { mountBirdsView } from './views/birds-view.js';
 import { mountShopView } from './views/shop-view.js';
 import { openBirdDetailModal } from './views/bird-detail-modal.js';
+import { openSettingsModal } from './views/settings-modal.js';
 
 const shellEl = document.getElementById('app-shell');
 const topBarEl = document.querySelector('.top-bar');
@@ -14,6 +15,7 @@ const mainEl = document.getElementById('main-content');
 const titleEl = document.getElementById('top-title');
 const backBtn = document.getElementById('btn-back');
 const soundBtn = document.getElementById('btn-sound');
+const settingsBtn = document.getElementById('btn-settings');
 const bottomNav = document.getElementById('bottom-nav');
 const gardenDot = document.getElementById('nav-garden-dot');
 const navTabs = document.querySelectorAll('.nav-tab');
@@ -92,6 +94,7 @@ function createViewContext() {
     },
     openBirdDetail: (birdId, onChanged) =>
       openBirdDetailModal(birdId, { gameState, sound, showToast }, onChanged),
+    openSettings: () => openSettingsModal({ storage, sound, showToast }),
   };
 }
 
@@ -168,6 +171,13 @@ soundBtn.addEventListener('click', () => {
   updateSoundButton();
   showToast(enabled ? '効果音：オン' : '効果音：オフ', 1200);
 });
+
+if (settingsBtn) {
+  settingsBtn.addEventListener('click', () => {
+    sound.playTap();
+    openSettingsModal({ storage, sound, showToast });
+  });
+}
 
 navTabs.forEach((tab) => {
   tab.addEventListener('click', () => {

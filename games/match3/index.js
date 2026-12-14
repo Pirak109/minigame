@@ -1,9 +1,11 @@
 import {
   BOARD_SIZE,
-  DEFAULT_PIECE_COUNT,
-  DEFAULT_MOVES,
   TIMED_SECONDS,
+  MATCH3_MODES,
+  MATCH3_DIFFICULTIES,
+  getDifficulty,
   getStageConfig,
+  calculateRewardPoints,
   createBoard,
   isAdjacent,
   swapCells,
@@ -15,28 +17,32 @@ import {
 } from './engine.js';
 import { MATCH3_PIECES, MATCH3_SHARED_DEFS } from './theme.js';
 
+const PREFS_KEY = 'match3:prefs';
 const HINT_DELAY_MS = 5000;
 const SWIPE_THRESHOLD_PX = 18;
-const ENDLESS_POINT_STEP = 1000;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function mount(container, { storage, gameState, sound, showToast, goGarden }) {
-  let mode = 'stage'; // 'stage' | 'timed' | 'moves' | 'endless'
+  // 前回のモード＆難易度選択を復元
+  const savedPrefs = storage.get(PREFS_KEY, null) || {};
+  let mode = MATCH3_MODES[savedPrefs.mode] ? savedPrefs.mode : 'stage';
+  let difficulty = MATCH3_DIFFICULTIES[savedPrefs.difficulty]
+    ? savedPrefs.difficulty
+    : 'normal';
+
   let stageConfig = null;
-  let activePieceCount = DEFAULT_PIECE_COUNT;
+  let activePieceCount = 6;
 
   let board = [];
   let score = 0;
-  let movesLeft = DEFAULT_MOVES;
+  let movesLeft = 0;
   let timeLeft = TIMED_SECONDS;
   let timerStarted = false;
   let timerInterval = null;
-  let totalMoves = 0;
   let clearedPieces = 0;
   let collectedCount = 0;
   let maxCombo = 0;
-  let endlessPayouts = 0;
 
   let selected = null;
   let isAnimating = false;
@@ -47,75 +53,24 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
   let hintPair = null;
   let dragState = null;
 
+  // プレイ画面用DOM参照
+  let boardEl = null;
+  let fxEl = null;
+  let stageBarEl = null;
+  let scoreEl = null;
+  let movesEl = null;
+  let movesLabelEl = null;
+  let movesBoxEl = null;
+  let rightLabelEl = null;
+  let bestEl = null;
+  let cellEls = [];
+
   const root = document.createElement('div');
   root.className = 'm3-root';
-  root.innerHTML = `
-    ${MATCH3_SHARED_DEFS}
-    <div class="m3-mode-tabs" role="tablist" aria-label="ゲームモード">
-      <button type="button" class="m3-mode-tab is-active" data-mode="stage" role="tab" aria-selected="true">🗺️ ステージ</button>
-      <button type="button" class="m3-mode-tab" data-mode="timed" role="tab" aria-selected="false">⏱️ 60秒</button>
-      <button type="button" class="m3-mode-tab" data-mode="moves" role="tab" aria-selected="false">🎯 30手</button>
-      <button type="button" class="m3-mode-tab" data-mode="endless" role="tab" aria-selected="false">♾️ のんびり</button>
-    </div>
-
-    <div class="m3-stage-bar" id="m3-stage-bar" hidden></div>
-
-    <div class="m3-hud">
-      <div class="m3-stat">
-        <span class="m3-stat__label">SCORE</span>
-        <span class="m3-stat__value" id="m3-score">0</span>
-      </div>
-      <div class="m3-stat m3-stat--center" id="m3-moves-box">
-        <span class="m3-stat__label" id="m3-moves-label">MOVES</span>
-        <span class="m3-stat__value" id="m3-moves">25</span>
-      </div>
-      <div class="m3-stat">
-        <span class="m3-stat__label" id="m3-right-label">TARGET</span>
-        <span class="m3-stat__value" id="m3-best">0</span>
-      </div>
-    </div>
-
-    <div class="m3-board-wrap">
-      <div class="m3-board" id="m3-board" aria-label="パズル盤面"></div>
-      <div class="m3-fx-layer" id="m3-fx"></div>
-    </div>
-
-    <div class="m3-controls">
-      <button type="button" class="btn btn--secondary m3-ctrl-btn" id="m3-btn-hint">💡 ヒント</button>
-      <button type="button" class="btn btn--secondary m3-ctrl-btn" id="m3-btn-restart">🔄 やり直す</button>
-    </div>
-  `;
   container.appendChild(root);
 
-  const boardEl = root.querySelector('#m3-board');
-  const fxEl = root.querySelector('#m3-fx');
-  const stageBarEl = root.querySelector('#m3-stage-bar');
-  const scoreEl = root.querySelector('#m3-score');
-  const movesEl = root.querySelector('#m3-moves');
-  const movesLabelEl = root.querySelector('#m3-moves-label');
-  const movesBoxEl = root.querySelector('#m3-moves-box');
-  const rightLabelEl = root.querySelector('#m3-right-label');
-  const bestEl = root.querySelector('#m3-best');
-  const hintBtn = root.querySelector('#m3-btn-hint');
-  const restartBtn = root.querySelector('#m3-btn-restart');
-  const modeTabs = root.querySelectorAll('.m3-mode-tab');
-
-  const cellEls = Array.from({ length: BOARD_SIZE }, () =>
-    Array(BOARD_SIZE).fill(null)
-  );
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    for (let c = 0; c < BOARD_SIZE; c++) {
-      const cell = document.createElement('div');
-      cell.className = `m3-cell ${(r + c) % 2 === 0 ? 'm3-cell--a' : 'm3-cell--b'}`;
-      cell.dataset.r = String(r);
-      cell.dataset.c = String(c);
-      boardEl.appendChild(cell);
-      cellEls[r][c] = cell;
-    }
-  }
-
-  function isTimedActiveMode() {
-    return mode === 'timed' || (mode === 'stage' && stageConfig?.isTimedStage);
+  function savePrefs() {
+    storage.set(PREFS_KEY, { mode, difficulty });
   }
 
   function stopTimer() {
@@ -123,6 +78,260 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
       clearInterval(timerInterval);
       timerInterval = null;
     }
+  }
+
+  function clearHint() {
+    if (hintTimer) {
+      clearTimeout(hintTimer);
+      hintTimer = null;
+    }
+    if (hintPair && cellEls.length === BOARD_SIZE) {
+      for (const pos of hintPair) {
+        cellEls[pos.r]?.[pos.c]?.classList.remove('is-hint');
+      }
+    }
+    hintPair = null;
+  }
+
+  function removeModal() {
+    const existing = document.querySelector('.modal-backdrop');
+    if (existing) existing.remove();
+  }
+
+  function cleanupBoardEvents() {
+    if (!boardEl) return;
+    boardEl.removeEventListener('pointerdown', onPointerDown);
+    boardEl.removeEventListener('pointermove', onPointerMove);
+    boardEl.removeEventListener('pointerup', onPointerUp);
+    boardEl.removeEventListener('pointercancel', onPointerCancel);
+    boardEl = null;
+  }
+
+  /* ============================================================
+     1. スタート前 準備画面（モード＆難易度プルダウン）
+     ============================================================ */
+  function renderSetupScreen() {
+    stopTimer();
+    clearHint();
+    removeModal();
+    cleanupBoardEvents();
+
+    const modeDef = MATCH3_MODES[mode];
+    const diffDef = getDifficulty(difficulty);
+    const currentStage = gameState.getMatch3Stage();
+    const previewStage = getStageConfig(currentStage, difficulty);
+    const timedBest = storage.getHighScore('match3', `timed:${difficulty}`);
+
+    const piecesHtml = MATCH3_PIECES.slice(0, diffDef.pieceCount)
+      .map((p) => `<span class="m3-setup-piece">${p.svg}</span>`)
+      .join('');
+
+    const summaryRows =
+      mode === 'stage'
+        ? `
+          <div class="m3-setup-kv">
+            <span>挑戦中ステージ</span>
+            <strong>STAGE ${previewStage.stage}${previewStage.isTimedStage ? '（⏱️タイム）' : ''}</strong>
+          </div>
+          <div class="m3-setup-kv">
+            <span>目標スコア</span>
+            <strong>${previewStage.targetScore.toLocaleString()} 点</strong>
+          </div>
+          <div class="m3-setup-kv">
+            <span>制限</span>
+            <strong>${previewStage.isTimedStage ? `${previewStage.timeLimit}秒` : `${previewStage.movesLimit}手`}</strong>
+          </div>
+        `
+        : `
+          <div class="m3-setup-kv">
+            <span>制限時間</span>
+            <strong>${TIMED_SECONDS}秒（2連鎖以上で +2秒）</strong>
+          </div>
+          <div class="m3-setup-kv">
+            <span>この難易度のベスト</span>
+            <strong>${timedBest > 0 ? `${timedBest.toLocaleString()} 点` : 'まだ記録なし'}</strong>
+          </div>
+        `;
+
+    root.innerHTML = `
+      ${MATCH3_SHARED_DEFS}
+      <div class="m3-setup-card">
+        <div class="m3-setup-head">
+          <div class="m3-setup-icon">🍬</div>
+          <div>
+            <h2 class="m3-setup-title">Candy Pop 3</h2>
+            <p class="m3-setup-sub">モードと難易度を選んでスタートしよう</p>
+          </div>
+        </div>
+
+        <div class="m3-field">
+          <label class="m3-field__label" for="m3-select-mode">モード</label>
+          <select class="m3-select" id="m3-select-mode">
+            ${Object.values(MATCH3_MODES)
+              .map(
+                (m) =>
+                  `<option value="${m.id}"${m.id === mode ? ' selected' : ''}>${m.label}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+
+        <div class="m3-field">
+          <label class="m3-field__label" for="m3-select-diff">難易度</label>
+          <select class="m3-select" id="m3-select-diff">
+            ${Object.values(MATCH3_DIFFICULTIES)
+              .map(
+                (d) =>
+                  `<option value="${d.id}"${d.id === difficulty ? ' selected' : ''}>${d.label}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+
+        <div class="m3-setup-summary">
+          <p class="m3-setup-desc">${modeDef.description}</p>
+          ${summaryRows}
+          <div class="m3-setup-kv">
+            <span>ポイント倍率</span>
+            <strong class="m3-setup-mult">×${diffDef.pointMultiplier.toFixed(1)}（スコア連動）</strong>
+          </div>
+          <div class="m3-setup-pieces">
+            <span class="m3-setup-pieces__label">登場ピース（${diffDef.pieceCount}色）</span>
+            <div class="m3-setup-pieces__row">${piecesHtml}</div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn--primary btn--full m3-start-btn" id="m3-btn-start">
+          ▶ スタート
+        </button>
+      </div>
+    `;
+
+    root.querySelector('#m3-select-mode').addEventListener('change', (e) => {
+      sound.playTap();
+      mode = e.target.value;
+      savePrefs();
+      renderSetupScreen();
+    });
+
+    root.querySelector('#m3-select-diff').addEventListener('change', (e) => {
+      sound.playTap();
+      difficulty = e.target.value;
+      savePrefs();
+      renderSetupScreen();
+    });
+
+    root.querySelector('#m3-btn-start').addEventListener('click', () => {
+      sound.playTap();
+      savePrefs();
+      enterPlayScreen();
+    });
+  }
+
+  /* ============================================================
+     2. プレイ画面（ステージ / タイムアタック）
+     ============================================================ */
+  function enterPlayScreen() {
+    stopTimer();
+    clearHint();
+    removeModal();
+    cleanupBoardEvents();
+
+    const diffDef = getDifficulty(difficulty);
+    const modeLabel =
+      mode === 'stage'
+        ? `🗺️ STAGE ${gameState.getMatch3Stage()}`
+        : `⏱️ 60秒アタック`;
+
+    root.innerHTML = `
+      ${MATCH3_SHARED_DEFS}
+      <div class="m3-play-banner">
+        <div class="m3-play-banner__info">
+          <span class="pill pill--accent">${modeLabel}</span>
+          <span class="pill">${diffDef.shortLabel} (pt ×${diffDef.pointMultiplier.toFixed(1)})</span>
+        </div>
+        <button type="button" class="m3-change-btn" id="m3-btn-setup">設定変更</button>
+      </div>
+
+      <div class="m3-stage-bar" id="m3-stage-bar" hidden></div>
+
+      <div class="m3-hud">
+        <div class="m3-stat">
+          <span class="m3-stat__label">SCORE</span>
+          <span class="m3-stat__value" id="m3-score">0</span>
+        </div>
+        <div class="m3-stat m3-stat--center" id="m3-moves-box">
+          <span class="m3-stat__label" id="m3-moves-label">MOVES</span>
+          <span class="m3-stat__value" id="m3-moves">25</span>
+        </div>
+        <div class="m3-stat">
+          <span class="m3-stat__label" id="m3-right-label">GOAL</span>
+          <span class="m3-stat__value" id="m3-best">0</span>
+        </div>
+      </div>
+
+      <div class="m3-board-wrap">
+        <div class="m3-board" id="m3-board" aria-label="パズル盤面"></div>
+        <div class="m3-fx-layer" id="m3-fx"></div>
+      </div>
+
+      <div class="m3-controls">
+        <button type="button" class="btn btn--secondary m3-ctrl-btn" id="m3-btn-hint">💡 ヒント</button>
+        <button type="button" class="btn btn--secondary m3-ctrl-btn" id="m3-btn-restart">🔄 やり直す</button>
+      </div>
+    `;
+
+    boardEl = root.querySelector('#m3-board');
+    fxEl = root.querySelector('#m3-fx');
+    stageBarEl = root.querySelector('#m3-stage-bar');
+    scoreEl = root.querySelector('#m3-score');
+    movesEl = root.querySelector('#m3-moves');
+    movesLabelEl = root.querySelector('#m3-moves-label');
+    movesBoxEl = root.querySelector('#m3-moves-box');
+    rightLabelEl = root.querySelector('#m3-right-label');
+    bestEl = root.querySelector('#m3-best');
+
+    cellEls = Array.from({ length: BOARD_SIZE }, () =>
+      Array(BOARD_SIZE).fill(null)
+    );
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        const cell = document.createElement('div');
+        cell.className = `m3-cell ${(r + c) % 2 === 0 ? 'm3-cell--a' : 'm3-cell--b'}`;
+        cell.dataset.r = String(r);
+        cell.dataset.c = String(c);
+        boardEl.appendChild(cell);
+        cellEls[r][c] = cell;
+      }
+    }
+
+    boardEl.addEventListener('pointerdown', onPointerDown);
+    boardEl.addEventListener('pointermove', onPointerMove);
+    boardEl.addEventListener('pointerup', onPointerUp);
+    boardEl.addEventListener('pointercancel', onPointerCancel);
+
+    root.querySelector('#m3-btn-setup').addEventListener('click', () => {
+      sound.playTap();
+      renderSetupScreen();
+    });
+
+    root.querySelector('#m3-btn-hint').addEventListener('click', () => {
+      if (isAnimating || isGameOver) return;
+      sound.playTap();
+      showHintMove();
+    });
+
+    root.querySelector('#m3-btn-restart').addEventListener('click', () => {
+      sound.playTap();
+      startRound();
+      showToast('新しくスタートしました', 1200);
+    });
+
+    startRound();
+  }
+
+  function isTimedActiveMode() {
+    return mode === 'timed' || (mode === 'stage' && stageConfig?.isTimedStage);
   }
 
   function startTimerIfNeeded() {
@@ -142,19 +351,6 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
         }
       }
     }, 1000);
-  }
-
-  function clearHint() {
-    if (hintTimer) {
-      clearTimeout(hintTimer);
-      hintTimer = null;
-    }
-    if (hintPair) {
-      for (const pos of hintPair) {
-        cellEls[pos.r][pos.c].classList.remove('is-hint');
-      }
-      hintPair = null;
-    }
   }
 
   function scheduleHint() {
@@ -187,6 +383,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
   }
 
   function updateStageBar() {
+    if (!stageBarEl) return;
     if (mode !== 'stage' || !stageConfig) {
       stageBarEl.hidden = true;
       return;
@@ -208,7 +405,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
       <div class="m3-stage-bar__top">
         <span class="m3-stage-badge">STAGE ${stageConfig.stage}</span>
         <span class="m3-stage-meta">
-          ${stageConfig.isTimedStage ? '⏱️ タイムステージ' : `${stageConfig.pieceCount}色ピース`} ・ クリア ✨+${stageConfig.rewardPoints}pt
+          ${stageConfig.isTimedStage ? '⏱️ タイムステージ' : `${stageConfig.pieceCount}色ピース`} ・ 高スコアほどpt増！
         </span>
         ${collectHtml}
       </div>
@@ -219,6 +416,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
   }
 
   function updateHud(scorePop = false) {
+    if (!scoreEl) return;
     scoreEl.textContent = score.toLocaleString();
     if (scorePop) {
       scoreEl.classList.remove('is-pop');
@@ -239,30 +437,14 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
         movesBoxEl.classList.toggle('is-low', movesLeft <= 5 && movesLeft > 0);
       }
       updateStageBar();
-    } else if (mode === 'timed') {
+    } else {
       movesLabelEl.textContent = 'TIME';
       movesEl.textContent = `${timeLeft}s`;
       movesBoxEl.classList.toggle('is-low', timeLeft <= 10 && timeLeft > 0);
       rightLabelEl.textContent = 'BEST';
-      const best = Math.max(storage.getHighScore('match3', 'timed'), score);
+      const best = Math.max(storage.getHighScore('match3', `timed:${difficulty}`), score);
       bestEl.textContent = best.toLocaleString();
-      stageBarEl.hidden = true;
-    } else if (mode === 'moves') {
-      movesLabelEl.textContent = 'MOVES';
-      movesEl.textContent = String(movesLeft);
-      movesBoxEl.classList.toggle('is-low', movesLeft <= 5 && movesLeft > 0);
-      rightLabelEl.textContent = 'BEST';
-      const best = Math.max(storage.getHighScore('match3', 'moves'), score);
-      bestEl.textContent = best.toLocaleString();
-      stageBarEl.hidden = true;
-    } else {
-      movesLabelEl.textContent = 'TURNS';
-      movesEl.textContent = `∞ (${totalMoves})`;
-      movesBoxEl.classList.remove('is-low');
-      rightLabelEl.textContent = 'BEST';
-      const best = Math.max(storage.getHighScore('match3', 'endless'), score);
-      bestEl.textContent = best.toLocaleString();
-      stageBarEl.hidden = true;
+      if (stageBarEl) stageBarEl.hidden = true;
     }
   }
 
@@ -300,6 +482,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
   }
 
   function spawnFloatingText(text, r, c, variant = 'score') {
+    if (!fxEl) return;
     const el = document.createElement('div');
     el.className = `m3-float m3-float--${variant}`;
     el.textContent = text;
@@ -310,6 +493,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
   }
 
   function spawnBanner(text) {
+    if (!fxEl) return;
     const el = document.createElement('div');
     el.className = 'm3-banner';
     el.textContent = text;
@@ -317,41 +501,35 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
     setTimeout(() => el.remove(), 950);
   }
 
-  function startNewGame(nextMode = mode) {
-    mode = nextMode;
+  function startRound() {
     stopTimer();
     clearHint();
     removeModal();
 
+    const diffDef = getDifficulty(difficulty);
+    activePieceCount = diffDef.pieceCount;
+
     if (mode === 'stage') {
-      stageConfig = getStageConfig(gameState.getMatch3Stage());
-      activePieceCount = stageConfig.pieceCount;
+      stageConfig = getStageConfig(gameState.getMatch3Stage(), difficulty);
       movesLeft = stageConfig.movesLimit || 0;
       timeLeft = stageConfig.timeLimit || TIMED_SECONDS;
+      const badge = root.querySelector('.m3-play-banner__info .pill--accent');
+      if (badge) badge.textContent = `🗺️ STAGE ${stageConfig.stage}`;
     } else {
       stageConfig = null;
-      activePieceCount = DEFAULT_PIECE_COUNT;
-      movesLeft = DEFAULT_MOVES;
+      movesLeft = 0;
       timeLeft = TIMED_SECONDS;
     }
 
     board = createBoard(activePieceCount);
     score = 0;
     timerStarted = false;
-    totalMoves = 0;
     clearedPieces = 0;
     collectedCount = 0;
     maxCombo = 0;
-    endlessPayouts = 0;
     selected = null;
     isAnimating = false;
     isGameOver = false;
-
-    modeTabs.forEach((tab) => {
-      const active = tab.dataset.mode === mode;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
-    });
 
     updateHud();
     renderBoard();
@@ -359,11 +537,11 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
   }
 
   function setSelected(pos) {
-    if (selected) {
+    if (selected && cellEls[selected.r]?.[selected.c]) {
       cellEls[selected.r][selected.c].classList.remove('is-selected');
     }
     selected = pos;
-    if (selected) {
+    if (selected && cellEls[selected.r]?.[selected.c]) {
       cellEls[selected.r][selected.c].classList.add('is-selected');
     }
   }
@@ -403,19 +581,22 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
     clearHint();
 
     if (mode === 'stage') {
-      const cleared = isStageCleared();
-      completeStage(cleared);
+      completeStage(isStageCleared());
     } else {
       sound.playFinish();
-      const earned = Math.min(200, Math.max(30, Math.floor(score / 40)));
+      const earned = calculateRewardPoints({
+        mode: 'timed',
+        difficultyId: difficulty,
+        score,
+        cleared: true,
+      });
       const res = gameState.addPoints(earned, true);
-      const bestInfo = storage.updateHighScore('match3', 'timed', score);
-      showScoreResultModal({
-        title: 'タイムアップ！',
-        subtitle: '60秒スコアアタック の結果',
+      const bestInfo = storage.updateHighScore('match3', `timed:${difficulty}`, score);
+      const diffDef = getDifficulty(difficulty);
+      showTimedResultModal({
         earnedPoints: res.gain,
         bestInfo,
-        shareTitle: 'Candy Pop 3 (60秒アタック)',
+        diffDef,
       });
     }
   }
@@ -426,19 +607,30 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
     stopTimer();
     clearHint();
 
+    const diffDef = getDifficulty(difficulty);
     if (cleared) {
       sound.playReward();
-      // 残り手数ボーナス
-      const bonus = !stageConfig.isTimedStage ? movesLeft * 50 : timeLeft * 10;
+      const bonus = !stageConfig.isTimedStage ? movesLeft * 60 : timeLeft * 15;
       score += bonus;
       gameState.advanceMatch3Stage(stageConfig.stage);
-      const res = gameState.addPoints(stageConfig.rewardPoints, true);
-      showStageResultModal({ cleared: true, earnedPoints: res.gain, bonus });
+      const earned = calculateRewardPoints({
+        mode: 'stage',
+        difficultyId: difficulty,
+        score,
+        cleared: true,
+      });
+      const res = gameState.addPoints(earned, true);
+      showStageResultModal({ cleared: true, earnedPoints: res.gain, bonus, diffDef });
     } else {
       sound.playFinish();
-      // 失敗しても参加賞ポイントでゆるく進む
-      const res = gameState.addPoints(25, true);
-      showStageResultModal({ cleared: false, earnedPoints: res.gain, bonus: 0 });
+      const earned = calculateRewardPoints({
+        mode: 'stage',
+        difficultyId: difficulty,
+        score,
+        cleared: false,
+      });
+      const res = gameState.addPoints(earned, true);
+      showStageResultModal({ cleared: false, earnedPoints: res.gain, bonus: 0, diffDef });
     }
   }
 
@@ -470,7 +662,6 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
       return;
     }
 
-    // 有効手！タイム系モードならここでタイマー開始
     startTimerIfNeeded();
 
     sound.playSwap();
@@ -479,8 +670,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
 
     renderBoard();
 
-    totalMoves++;
-    if (mode === 'moves' || (mode === 'stage' && !stageConfig.isTimedStage)) {
+    if (mode === 'stage' && !stageConfig.isTimedStage) {
       movesLeft = Math.max(0, movesLeft - 1);
     }
     updateHud();
@@ -496,7 +686,6 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
       score += gained;
       clearedPieces += currentMatches.matchedKeys.size;
 
-      // 収集ノルマ集計
       if (mode === 'stage' && stageConfig?.collectType !== null) {
         for (const key of currentMatches.matchedKeys) {
           const [r, c] = key.split(',').map(Number);
@@ -506,22 +695,9 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
         }
       }
 
-      // 60秒アタックでは2連鎖以上で+2秒タイムボーナス！
+      // タイムアタックでは2連鎖以上で+2秒ボーナス
       if (mode === 'timed' && combo >= 2 && timeLeft > 0) {
         timeLeft = Math.min(99, timeLeft + 2);
-      }
-
-      // エンドレスでは1000点ごとに共通ポイント自動付与
-      if (mode === 'endless') {
-        storage.updateHighScore('match3', 'endless', score);
-        const totalExpectedPayouts = Math.floor(score / ENDLESS_POINT_STEP);
-        if (totalExpectedPayouts > endlessPayouts) {
-          const diff = totalExpectedPayouts - endlessPayouts;
-          endlessPayouts = totalExpectedPayouts;
-          const pts = diff * 25;
-          gameState.addPoints(pts, true);
-          showToast(`✨ お庭ポイント +${pts}pt ゲット！`, 1400);
-        }
       }
 
       sound.playMatch(combo);
@@ -562,7 +738,6 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
       currentMatches = findMatches(board);
     }
 
-    // 終了判定
     if (mode === 'stage') {
       if (isStageCleared()) {
         completeStage(true);
@@ -579,24 +754,8 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
     } else if (mode === 'timed' && timeLeft <= 0) {
       finishTimedGame();
       return;
-    } else if (mode === 'moves' && movesLeft <= 0) {
-      isGameOver = true;
-      isAnimating = false;
-      sound.playFinish();
-      const earned = Math.min(200, Math.max(30, Math.floor(score / 40)));
-      const res = gameState.addPoints(earned, true);
-      const bestInfo = storage.updateHighScore('match3', 'moves', score);
-      showScoreResultModal({
-        title: 'おつかれさま！',
-        subtitle: `手数アタック (${DEFAULT_MOVES}手) の結果`,
-        earnedPoints: res.gain,
-        bestInfo,
-        shareTitle: 'Candy Pop 3 (30手アタック)',
-      });
-      return;
     }
 
-    // 詰み判定 → 自動シャッフル
     if (findValidMoves(board).length === 0) {
       spawnBanner('シャッフル！');
       await wait(420);
@@ -610,21 +769,16 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
     scheduleHint();
   }
 
-  function removeModal() {
-    const existing = document.querySelector('.modal-backdrop');
-    if (existing) existing.remove();
-  }
-
-  function buildRewardBarSnippet(earnedPoints) {
+  function buildRewardBarSnippet(earnedPoints, diffDef) {
     const nextMs = gameState.getNextMilestone();
     const claimableCount = gameState.getClaimableRewards().length;
     return `
       <div class="m3-reward-box${claimableCount > 0 ? ' is-ready' : ''}">
         <div class="m3-reward-box__top">
-          <span>✨ お庭ポイント <strong>+${earnedPoints}pt</strong></span>
+          <span>✨ 獲得 <strong>+${earnedPoints}pt</strong> <small>(×${diffDef.pointMultiplier.toFixed(1)})</small></span>
           <span>${
             claimableCount > 0
-              ? `🎁 ごほうび ${claimableCount}件 達成！`
+              ? `🎁 ごほうび ${claimableCount}件！`
               : `つぎまで あと ${nextMs.remaining}pt`
           }</span>
         </div>
@@ -636,7 +790,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
     `;
   }
 
-  function showStageResultModal({ cleared, earnedPoints, bonus }) {
+  function showStageResultModal({ cleared, earnedPoints, bonus, diffDef }) {
     removeModal();
     const claimableCount = gameState.getClaimableRewards().length;
     const backdrop = document.createElement('div');
@@ -648,14 +802,14 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
         <p class="modal-card__sub">${
           cleared
             ? bonus > 0
-              ? `残りボーナス +${bonus.toLocaleString()}点！`
+              ? `残りボーナス +${bonus.toLocaleString()}点！スコア連動でポイントUP！`
               : 'みごと目標を達成しました！'
-            : '参加賞のポイントをもらえたよ。もう一回チャレンジしよう！'
+            : '参加賞のポイントをもらえたよ。難易度を下げて挑戦してもOK！'
         }</p>
 
         <div class="m3-result-score">${score.toLocaleString()}</div>
 
-        ${buildRewardBarSnippet(earnedPoints)}
+        ${buildRewardBarSnippet(earnedPoints, diffDef)}
 
         <div class="modal-actions">
           ${
@@ -666,6 +820,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
           <button type="button" class="btn ${claimableCount > 0 ? 'btn--secondary' : 'btn--primary'} btn--full" id="m3-res-next">
             ${cleared ? `次のステージ (Stage ${stageConfig.stage + 1}) へ` : 'もう一回チャレンジ'}
           </button>
+          <button type="button" class="btn btn--secondary btn--full" id="m3-res-setup">モード・難易度を変更</button>
         </div>
       </div>
     `;
@@ -682,11 +837,16 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
 
     backdrop.querySelector('#m3-res-next').addEventListener('click', () => {
       sound.playTap();
-      startNewGame('stage');
+      startRound();
+    });
+
+    backdrop.querySelector('#m3-res-setup').addEventListener('click', () => {
+      sound.playTap();
+      renderSetupScreen();
     });
   }
 
-  function showScoreResultModal({ title, subtitle, earnedPoints, bestInfo, shareTitle }) {
+  function showTimedResultModal({ earnedPoints, bestInfo, diffDef }) {
     removeModal();
     const claimableCount = gameState.getClaimableRewards().length;
     const backdrop = document.createElement('div');
@@ -694,8 +854,8 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
     backdrop.innerHTML = `
       <div class="modal-card" role="dialog" aria-modal="true">
         ${bestInfo.isNew ? '<div class="modal-card__badge">🎉 NEW BEST!</div>' : ''}
-        <h2 class="modal-card__title">${title}</h2>
-        <p class="modal-card__sub">${subtitle}</p>
+        <h2 class="modal-card__title">タイムアップ！</h2>
+        <p class="modal-card__sub">60秒タイムアタック（${diffDef.shortLabel}）の結果</p>
 
         <div class="m3-result-score">${score.toLocaleString()}</div>
 
@@ -714,7 +874,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
           </div>
         </div>
 
-        ${buildRewardBarSnippet(earnedPoints)}
+        ${buildRewardBarSnippet(earnedPoints, diffDef)}
 
         <div class="modal-actions">
           ${
@@ -724,6 +884,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
           }
           <button type="button" class="btn ${claimableCount > 0 ? 'btn--secondary' : 'btn--primary'} btn--full" id="m3-res-retry">もう一回あそぶ</button>
           <button type="button" class="btn btn--secondary btn--full" id="m3-res-copy">📋 スコアをコピー</button>
+          <button type="button" class="btn btn--secondary btn--full" id="m3-res-setup">モード・難易度を変更</button>
         </div>
       </div>
     `;
@@ -740,12 +901,17 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
 
     backdrop.querySelector('#m3-res-retry').addEventListener('click', () => {
       sound.playTap();
-      startNewGame(mode);
+      startRound();
+    });
+
+    backdrop.querySelector('#m3-res-setup').addEventListener('click', () => {
+      sound.playTap();
+      renderSetupScreen();
     });
 
     backdrop.querySelector('#m3-res-copy').addEventListener('click', async () => {
       sound.playTap();
-      const shareText = `🍬 ${shareTitle}\nスコア: ${score.toLocaleString()}点 (最大${maxCombo}連鎖 / ${clearedPieces}個消し)`;
+      const shareText = `🍬 Candy Pop 3 (60秒アタック / ${diffDef.shortLabel})\nスコア: ${score.toLocaleString()}点 (最大${maxCombo}連鎖 / ${clearedPieces}個消し)`;
       try {
         await navigator.clipboard.writeText(shareText);
         showToast('スコアをコピーしました！');
@@ -757,7 +923,7 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
 
   function getCellFromTarget(target) {
     const cell = target.closest('.m3-cell');
-    if (!cell || !boardEl.contains(cell)) return null;
+    if (!cell || !boardEl || !boardEl.contains(cell)) return null;
     return {
       r: Number(cell.dataset.r),
       c: Number(cell.dataset.c),
@@ -833,42 +999,14 @@ export function mount(container, { storage, gameState, sound, showToast, goGarde
     dragState = null;
   }
 
-  boardEl.addEventListener('pointerdown', onPointerDown);
-  boardEl.addEventListener('pointermove', onPointerMove);
-  boardEl.addEventListener('pointerup', onPointerUp);
-  boardEl.addEventListener('pointercancel', onPointerCancel);
-
-  modeTabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      const next = tab.dataset.mode;
-      if (next === mode && !isGameOver) return;
-      sound.playTap();
-      startNewGame(next);
-    });
-  });
-
-  hintBtn.addEventListener('click', () => {
-    if (isAnimating || isGameOver) return;
-    sound.playTap();
-    showHintMove();
-  });
-
-  restartBtn.addEventListener('click', () => {
-    sound.playTap();
-    startNewGame(mode);
-    showToast('新しくスタートしました', 1200);
-  });
-
-  startNewGame('stage');
+  // 最初は必ずスタート前準備画面を表示！
+  renderSetupScreen();
 
   return () => {
     isUnmounted = true;
     stopTimer();
     clearHint();
     removeModal();
-    boardEl.removeEventListener('pointerdown', onPointerDown);
-    boardEl.removeEventListener('pointermove', onPointerMove);
-    boardEl.removeEventListener('pointerup', onPointerUp);
-    boardEl.removeEventListener('pointercancel', onPointerCancel);
+    cleanupBoardEvents();
   };
 }

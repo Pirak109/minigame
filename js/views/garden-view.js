@@ -7,7 +7,7 @@ import { escapeHtml } from '../state.js';
 const MAX_GARDEN_BIRDS = 7;
 
 export function mountGardenView(container, ctx) {
-  const { gameState, sound, showToast, navigate, toggleSound, openBirdDetail } = ctx;
+  const { gameState, sound, showToast, navigate, toggleSound, openBirdDetail, openSettings } = ctx;
 
   let activeAreaId = AREAS[0].id;
   let behaviorTimer = null;
@@ -349,9 +349,14 @@ export function mountGardenView(container, ctx) {
                 <span>🐦</span><strong>${unlockedCount}/${BIRDS.length}</strong>
               </div>
             </div>
-            <button type="button" class="hud-circle-btn" id="g-btn-sound" aria-label="効果音切替">
-              ${sound.enabled ? '🔊' : '🔇'}
-            </button>
+            <div class="garden-top-btns">
+              <button type="button" class="hud-circle-btn" id="g-btn-sound" aria-label="効果音切替">
+                ${sound.enabled ? '🔊' : '🔇'}
+              </button>
+              <button type="button" class="hud-circle-btn" id="g-btn-settings" aria-label="設定・機種変更">
+                ⚙️
+              </button>
+            </div>
           </div>
 
           <!-- コンパクトな共通ごほうびバー -->
@@ -829,6 +834,14 @@ export function mountGardenView(container, ctx) {
       soundBtn.addEventListener('click', () => {
         const enabled = toggleSound();
         soundBtn.textContent = enabled ? '🔊' : '🔇';
+      });
+    }
+
+    const settingsBtn = root.querySelector('#g-btn-settings');
+    if (settingsBtn) {
+      settingsBtn.addEventListener('click', () => {
+        sound.playTap();
+        openSettings();
       });
     }
 

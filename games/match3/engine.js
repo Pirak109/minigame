@@ -1,7 +1,73 @@
 export const BOARD_SIZE = 8;
 export const DEFAULT_PIECE_COUNT = 6;
-export const DEFAULT_MOVES = 30;
 export const TIMED_SECONDS = 60;
+
+export const MATCH3_MODES = {
+  stage: {
+    id: 'stage',
+    label: '🗺️ ステージモード',
+    shortLabel: 'ステージ',
+    description: '目標スコアや収集ノルマを達成して次のステージへ進みます。高スコアでクリアするほどポイントUP！',
+  },
+  timed: {
+    id: 'timed',
+    label: '⏱️ タイムアタック（60秒）',
+    shortLabel: '60秒アタック',
+    description: '60秒間でハイスコアを狙うスピード勝負！2連鎖以上のコンボで+2秒のタイムボーナス。',
+  },
+};
+
+export const MATCH3_DIFFICULTIES = {
+  easy: {
+    id: 'easy',
+    label: '🌱 やさしい（5色 / pt ×1.0）',
+    shortLabel: '🌱 やさしい',
+    pieceCount: 5,
+    pointMultiplier: 1.0,
+    scoreFactor: 0.85,
+    movesBonus: 3,
+    description: 'ピース5色。連鎖が起きやすくサクサク楽しめます。',
+  },
+  normal: {
+    id: 'normal',
+    label: '⭐ ふつう（6色 / pt ×1.3）',
+    shortLabel: '⭐ ふつう',
+    pieceCount: 6,
+    pointMultiplier: 1.3,
+    scoreFactor: 1.0,
+    movesBonus: 0,
+    description: 'ピース6色。ちょうどいい定番パズルバランス。',
+  },
+  hard: {
+    id: 'hard',
+    label: '🔥 むずかしい（7色 / pt ×1.7）',
+    shortLabel: '🔥 むずかしい',
+    pieceCount: 7,
+    pointMultiplier: 1.7,
+    scoreFactor: 1.2,
+    movesBonus: -2,
+    description: 'ピース7色。歯ごたえ抜群＆もらえるポイントが大幅アップ！',
+  },
+};
+
+export function getDifficulty(difficultyId) {
+  return MATCH3_DIFFICULTIES[difficultyId] || MATCH3_DIFFICULTIES.normal;
+}
+
+/**
+ * スコア＆難易度連動のお庭ポイント計算
+ */
+export function calculateRewardPoints({ mode, difficultyId, score, cleared = true }) {
+  const diff = getDifficulty(difficultyId);
+  if (mode === 'stage') {
+    if (cleared) {
+      return Math.min(350, Math.round((50 + score / 45) * diff.pointMultiplier));
+    }
+    return Math.min(50, Math.round((15 + score / 150) * diff.pointMultiplier));
+  }
+  // タイムアタック
+  return Math.min(350, Math.round((20 + score / 45) * diff.pointMultiplier));
+}
 
 let nextPieceId = 1;
 
@@ -17,31 +83,32 @@ function randomType(pieceCount = DEFAULT_PIECE_COUNT) {
 }
 
 /**
- * ステージ番号に応じた難易度設定を生成（無限に遊べる段階的スケーリング）
+ * ステージ番号（全難易度共通）＋難易度に応じた設定を生成
  */
-export function getStageConfig(stageNum) {
+export function getStageConfig(stageNum, difficultyId = 'normal') {
   const s = Math.max(1, Math.floor(stageNum));
-  const pieceCount = s <= 3 ? 5 : 6;
+  const diff = getDifficulty(difficultyId);
+  const pieceCount = diff.pieceCount;
   const isTimedStage = s >= 5 && s % 5 === 0;
   const hasCollectGoal = !isTimedStage && s >= 4 && s % 3 === 1;
 
-  // 序盤は気持ちよくクリアでき、進むほど少しずつ手応えが出るバランス
-  const targetScore = isTimedStage
-    ? 1800 + Math.min(4500, (s - 5) * 180)
+  const baseTarget = isTimedStage
+    ? 1700 + Math.min(4200, (s - 5) * 180)
     : 1000 + (s - 1) * 260;
 
-  const movesLimit = Math.max(18, 26 - Math.floor((s - 1) / 4));
+  const targetScore = Math.round((baseTarget * diff.scoreFactor) / 50) * 50;
+  const baseMoves = Math.max(18, 25 - Math.floor((s - 1) / 4));
+  const movesLimit = Math.max(15, baseMoves + diff.movesBonus);
   const timeLimit = isTimedStage ? 60 : null;
 
   const collectType = hasCollectGoal ? (s - 1) % pieceCount : null;
   const collectTarget = hasCollectGoal
-    ? Math.min(36, 14 + Math.floor(s / 2) * 2)
+    ? Math.min(34, 14 + Math.floor(s / 2) * 2)
     : 0;
-
-  const rewardPoints = Math.min(150, 100 + Math.floor((s - 1) / 5) * 10);
 
   return {
     stage: s,
+    difficulty: diff,
     pieceCount,
     isTimedStage,
     movesLimit: isTimedStage ? null : movesLimit,
@@ -49,7 +116,6 @@ export function getStageConfig(stageNum) {
     targetScore,
     collectType,
     collectTarget,
-    rewardPoints,
   };
 }
 
@@ -70,7 +136,7 @@ export function createBoard(pieceCount = DEFAULT_PIECE_COUNT) {
           type = randomType(pieceCount);
           guard++;
         } while (
-          guard < 20 &&
+          guard < 25 &&
           ((c >= 2 &&
             board[r][c - 1].type === type &&
             board[r][c - 2].type === type) ||
